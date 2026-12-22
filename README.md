@@ -6,6 +6,7 @@
 <p align="center">A local-first companion for Apple Mail that turns conversations into tasks and tracks what happens next.</p>
 <h3 align="center">
   <a href="https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg">↓ Download for Mac (.dmg)</a> &nbsp;·&nbsp;
+  <a href="#homebrew">Homebrew</a> &nbsp;·&nbsp;
   <a href="#install-with-an-agent">Install with an agent</a>
 </h3>
 <p align="center"><sub>Apple Silicon &nbsp;·&nbsp; macOS 15+</sub></p>
@@ -28,9 +29,23 @@
 
 **Apple Silicon (M-series) · macOS 15 or later** · No Xcode, Rust or API key required.
 
+### Homebrew
+
+With [Homebrew](https://brew.sh/) installed, run one command to install the current build from the [project tap](https://github.com/Hoemr/homebrew-tap/blob/main/Casks/threadahead.rb).
+
+```sh
+brew install --cask hoemr/tap/threadahead
+```
+
+Open **ThreadAhead** from Applications. To update later, run `brew upgrade --cask hoemr/tap/threadahead`. If you already installed the DMG, skip the second installation.
+
+### Direct download
+
 1. [Download ThreadAhead.dmg](https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg) and double-click it.
 2. Drag **ThreadAhead** onto **Applications** in the disk window, then eject the disk.
 3. Open **ThreadAhead** from Applications. Try the fictional examples before connecting Apple Mail.
+
+### First launch
 
 > [!IMPORTANT]
 > This build is ad hoc signed and has **not been notarized by Apple**. If macOS cannot verify the developer, check the [release](https://github.com/Hoemr/ThreadAhead/releases/latest) and [checksum](https://github.com/Hoemr/ThreadAhead/releases/latest/download/SHA256SUMS). Only if you trust the download, follow [Apple’s instructions](https://support.apple.com/en-us/102445) under **System Settings → Privacy & Security → Open Anyway**. Stop if the file is damaged or macOS reports malware.

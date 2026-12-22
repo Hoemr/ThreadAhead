@@ -4,6 +4,20 @@
 
 ## 下载安装
 
+### Homebrew
+
+```sh
+brew install --cask hoemr/tap/threadahead
+```
+
+安装后从「应用程序」打开 ThreadAhead。Homebrew 会校验发布包的 SHA-256，首次打开仍受 macOS 的安全检查。已手动安装的用户请勿强制覆盖现有应用。
+
+- 更新用 `brew upgrade --cask hoemr/tap/threadahead`。
+- 卸载用 `brew uninstall --cask hoemr/tap/threadahead`。本地历史和设置会保留。
+- [查看安装定义](https://github.com/Hoemr/homebrew-tap/blob/main/Casks/threadahead.rb)
+
+### 直接下载
+
 [下载最新 Mac 版](https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg) · [交给 Agent 安装](README.zh-CN.md#交给-agent-安装) · [查看发布说明](https://github.com/Hoemr/ThreadAhead/releases/latest)
 
 使用 Apple 芯片和 macOS 15 或更高版本的用户，可以双击 DMG，将应用拖进「应用程序」，推出磁盘后从「应用程序」启动。此版本尚未经过 Apple 公证。请先阅读[首次打开说明](README.zh-CN.md#快速开始)。升级时先退出旧版，备份本地数据，不要删除应用支持目录。

@@ -6,6 +6,7 @@
 <p align="center">在自己的 Mac 上，把 Apple Mail 里的往来整理成事项，记住下一步该谁行动。</p>
 <h3 align="center">
   <a href="https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg">↓ 下载 Mac 版 (.dmg)</a> &nbsp;·&nbsp;
+  <a href="#homebrew">Homebrew</a> &nbsp;·&nbsp;
   <a href="#交给-agent-安装">交给 Agent 安装</a>
 </h3>
 <p align="center"><sub>Apple Silicon &nbsp;·&nbsp; macOS 15+</sub></p>
@@ -28,9 +29,23 @@
 
 适用于 **Apple 芯片（M 系列）且运行 macOS 15 或更高版本的 Mac**。无需 Xcode、Rust 或 API Key。
 
+### Homebrew
+
+已安装 [Homebrew](https://brew.sh/) 的用户，只需运行一条命令，就能从[项目维护的软件源](https://github.com/Hoemr/homebrew-tap/blob/main/Casks/threadahead.rb)安装最新版。
+
+```sh
+brew install --cask hoemr/tap/threadahead
+```
+
+安装后从「应用程序」打开 ThreadAhead。以后可用 `brew upgrade --cask hoemr/tap/threadahead` 更新。已经用 DMG 安装过的用户无需重复安装。
+
+### 直接下载
+
 1. [下载 ThreadAhead.dmg](https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg)，双击打开。
 2. 把 **ThreadAhead** 拖到旁边的 **Applications（应用程序）** 文件夹，然后推出安装磁盘。
 3. 从「应用程序」打开 **ThreadAhead**。先用虚构邮件体验，无需授予邮箱权限。
+
+### 首次打开
 
 > [!IMPORTANT]
 > 这版使用临时签名，**尚未通过 Apple 公证**。如果 macOS 提示无法验证开发者，请先核对[发布来源](https://github.com/Hoemr/ThreadAhead/releases/latest)和[校验值](https://github.com/Hoemr/ThreadAhead/releases/latest/download/SHA256SUMS)。确认信任后，按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)在「系统设置 → 隐私与安全性」选择「仍要打开」。如果提示文件损坏或含恶意软件，请停止安装。
