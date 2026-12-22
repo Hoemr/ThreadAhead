@@ -1,0 +1,11 @@
+/target/
+/build/
+.DS_Store
+*.app/
+*.zip
+*.emlx
+*.eml
+*.sqlite*
+history*.json
+.env*
+*.p12

@@ -1,0 +1,13 @@
+{
+  "name": "供应商交付",
+  "senders": "",
+  "include": "交货通知, 到货确认, 交付计划, delivery schedule, shipment notice",
+  "exclude": "促销, 满意度, survey",
+  "waiting": "已发货, 运输中, shipped, in transit",
+  "finish": "已签收, 验收完成, delivery confirmed",
+  "scope": "subject",
+  "grouping": "number",
+  "stage": "todo",
+  "days": 3,
+  "all": false
+}
