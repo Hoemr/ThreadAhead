@@ -4,6 +4,11 @@
 <h1 align="center">ThreadAhead</h1>
 <p align="center"><strong>Your inbox remembers what matters.</strong></p>
 <p align="center">A local-first companion for Apple Mail that turns conversations into tasks and tracks what happens next.</p>
+<h3 align="center">
+  <a href="https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg">↓ Download for Mac (.dmg)</a> &nbsp;·&nbsp;
+  <a href="#install-with-an-agent">Install with an agent</a>
+</h3>
+<p align="center"><sub>Apple Silicon &nbsp;·&nbsp; macOS 15+</sub></p>
 <p align="center">
   <strong>English</strong> &nbsp;·&nbsp; <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -21,24 +26,40 @@
 
 ## Quick start
 
-On an **Apple Silicon Mac** running **macOS 15 or later**, install Xcode and a stable Rust toolchain with Rust 2024 support. Run this from the project root to try the app with fictional messages. The first build downloads dependencies.
+**Apple Silicon (M-series) · macOS 15 or later** · No Xcode, Rust or API key required.
 
-```sh
-make demo
+1. [Download ThreadAhead.dmg](https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg) and double-click it.
+2. Drag **ThreadAhead** onto **Applications** in the disk window, then eject the disk.
+3. Open **ThreadAhead** from Applications. Try the fictional examples before connecting Apple Mail.
+
+> [!IMPORTANT]
+> This build is ad hoc signed and has **not been notarized by Apple**. If macOS cannot verify the developer, check the [release](https://github.com/Hoemr/ThreadAhead/releases/latest) and [checksum](https://github.com/Hoemr/ThreadAhead/releases/latest/download/SHA256SUMS). Only if you trust the download, follow [Apple’s instructions](https://support.apple.com/en-us/102445) under **System Settings → Privacy & Security → Open Anyway**. Stop if the file is damaged or macOS reports malware.
+
+When you’re ready, sync Apple Mail and choose a tracking preset. Grant Full Disk Access to the installed app, reopen it and check **Today**.
+
+**Language** · Switch between System default, English and 简体中文 on the welcome screen or under **Settings → General → Interface language**. Reply language is a separate preference under **Writing**.
+
+## Install with an agent
+
+Copy this prompt into a coding agent that can work on your Mac.
+
+```text
+Check for Apple Silicon and macOS 15+, download ThreadAhead.dmg and SHA256SUMS from the same release at https://github.com/Hoemr/ThreadAhead/releases/latest, verify the SHA-256, copy ThreadAhead to Applications, eject the disk and open the demo, stopping to ask me if an installation already exists, verification fails or macOS prompts for security or permissions, without bypassing protections or accessing my email.
 ```
 
-Try **Job search** or **Research**, then select a contract email and watch its status change. The demo needs neither mailbox access nor an AI key. Quit the demo with <kbd>⌘</kbd> <kbd>Q</kbd> before launching the full app.
+<details>
+<summary><strong>Build from source instead</strong></summary>
+
+Install Xcode and a stable Rust toolchain with Rust 2024 support. From the repository root, run `make demo` to try the sample data. Quit with <kbd>⌘</kbd> <kbd>Q</kbd> before opening the full app.
 
 ```sh
 make test
 open build/ThreadAhead.app
 ```
 
-1. Sync an account in Apple Mail. Choose general tracking or start with a preset.
-2. Grant ThreadAhead **Full Disk Access** in System Settings → Privacy & Security, then reopen the app.
-3. Open **Today**. Select a task to inspect the messages behind it.
+To package a local build, run `make dmg`. This generates `build/ThreadAhead.dmg` and `build/SHA256SUMS` without notarization.
 
-**Language** · Use the welcome screen or **Settings → General → Interface language** to choose System default, English or 简体中文. Reply language is a separate preference under **Writing**.
+</details>
 
 ## How it works
 

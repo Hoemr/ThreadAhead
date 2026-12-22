@@ -5,7 +5,7 @@ APP ?= build/ThreadAhead.app
 BIN := $(APP)/Contents/MacOS/ThreadAhead
 SIGN ?= -
 BUNDLE_ID ?= org.threadahead.desktop
-.PHONY: build test demo
+.PHONY: build test demo dmg
 build:
 	$(CARGO) build --locked --release
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
@@ -22,3 +22,9 @@ demo: build
 test: build
 	$(CARGO) test --locked --release
 	"$(BIN)" --test
+
+# Keep local build paths out of the downloadable app.
+dmg: export MACOSX_DEPLOYMENT_TARGET := 15.0
+dmg: export RUSTFLAGS += --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(CURDIR)=.
+dmg: test
+	zsh scripts/package-dmg.zsh "$(APP)"

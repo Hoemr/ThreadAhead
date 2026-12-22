@@ -4,6 +4,11 @@
 <h1 align="center">ThreadAhead</h1>
 <p align="center"><strong>让重要的邮件都有下文。</strong></p>
 <p align="center">在自己的 Mac 上，把 Apple Mail 里的往来整理成事项，记住下一步该谁行动。</p>
+<h3 align="center">
+  <a href="https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg">↓ 下载 Mac 版 (.dmg)</a> &nbsp;·&nbsp;
+  <a href="#交给-agent-安装">交给 Agent 安装</a>
+</h3>
+<p align="center"><sub>Apple Silicon &nbsp;·&nbsp; macOS 15+</sub></p>
 <p align="center">
   <a href="README.md">English</a> &nbsp;·&nbsp; <strong>简体中文</strong>
 </p>
@@ -21,24 +26,40 @@
 
 ## 快速开始
 
-准备一台运行 **macOS 15 或更高版本的 Apple Silicon Mac**，安装 Xcode 和支持 Rust 2024 的稳定版 Rust。在项目根目录运行以下命令。首次构建会下载依赖。
+适用于 **Apple 芯片（M 系列）且运行 macOS 15 或更高版本的 Mac**。无需 Xcode、Rust 或 API Key。
 
-```sh
-make demo
+1. [下载 ThreadAhead.dmg](https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg)，双击打开。
+2. 把 **ThreadAhead** 拖到旁边的 **Applications（应用程序）** 文件夹，然后推出安装磁盘。
+3. 从「应用程序」打开 **ThreadAhead**。先用虚构邮件体验，无需授予邮箱权限。
+
+> [!IMPORTANT]
+> 这版使用临时签名，**尚未通过 Apple 公证**。如果 macOS 提示无法验证开发者，请先核对[发布来源](https://github.com/Hoemr/ThreadAhead/releases/latest)和[校验值](https://github.com/Hoemr/ThreadAhead/releases/latest/download/SHA256SUMS)。确认信任后，按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)在「系统设置 → 隐私与安全性」选择「仍要打开」。如果提示文件损坏或含恶意软件，请停止安装。
+
+想连接真实邮箱时，先在 Apple Mail 中同步账户，选好追踪场景，再给已安装的应用授予「完全磁盘访问权限」。重新打开后，从「今日」查看事项。
+
+**界面语言** · 在欢迎页或「设置 → 常规 → 界面语言」选择跟随系统、简体中文或 English。回信语言在「写作偏好」中单独设置。
+
+## 交给 Agent 安装
+
+把下面这句话复制给能操作这台 Mac 的 Agent 即可。
+
+```text
+请先确认我的 Mac 符合 Apple Silicon 和 macOS 15+ 要求，从 https://github.com/Hoemr/ThreadAhead/releases/latest 同一版本下载 ThreadAhead.dmg 和 SHA256SUMS，核对 SHA-256 后将应用安装到「应用程序」、推出磁盘并打开示例，已有安装、校验失败或遇到安全与权限提示时停下告诉我，不要绕过系统保护或读取邮箱。
 ```
 
-先在「找工作」里切换岗位，再到「做研究」看不同稿件的期限，或点开「接项目」逐封查看合同进展。示例使用虚构邮件，无需邮箱权限或 AI 密钥。按 <kbd>⌘</kbd> <kbd>Q</kbd> 退出示例，再启动正式应用。
+<details>
+<summary><strong>从源码构建（开发者）</strong></summary>
+
+安装 Xcode 和支持 Rust 2024 的稳定版 Rust。在项目根目录运行 `make demo` 体验虚构邮件。按 <kbd>⌘</kbd> <kbd>Q</kbd> 退出示例后再打开完整应用。
 
 ```sh
 make test
 open build/ThreadAhead.app
 ```
 
-1. 在 Apple Mail 中同步账户，打开 ThreadAhead，选择通用追踪或一个工作场景。
-2. 在「系统设置 → 隐私与安全性」中允许 ThreadAhead 完全磁盘访问，重新打开应用。
-3. 打开「今日」，点选一项，就能核对相关邮件和期限依据。
+运行 `make dmg` 会生成 `build/ThreadAhead.dmg` 和 `build/SHA256SUMS`，不包含 Apple 公证步骤。
 
-**界面语言** · 在欢迎页或「设置 → 常规 → 界面语言」选择跟随系统、简体中文或 English。回信语言在「写作偏好」中单独设置。
+</details>
 
 ## 工作方式
 

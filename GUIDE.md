@@ -2,6 +2,14 @@
 
 [中文首页](README.zh-CN.md) · [English](README.md)
 
+## 下载安装
+
+[下载最新 Mac 版](https://github.com/Hoemr/ThreadAhead/releases/latest/download/ThreadAhead.dmg) · [交给 Agent 安装](README.zh-CN.md#交给-agent-安装) · [查看发布说明](https://github.com/Hoemr/ThreadAhead/releases/latest)
+
+使用 Apple 芯片和 macOS 15 或更高版本的用户，可以双击 DMG，将应用拖进「应用程序」，推出磁盘后从「应用程序」启动。此版本尚未经过 Apple 公证。请先阅读[首次打开说明](README.zh-CN.md#快速开始)。升级时先退出旧版，备份本地数据，不要删除应用支持目录。
+
+如需手动校验，在同一发布页下载 DMG 和 SHA256SUMS，确认两个文件在同一文件夹，在该文件夹运行 `shasum -a 256 -c SHA256SUMS`。如果校验失败请停止安装。
+
 ## 界面语言
 
 首次体验页可直接切换语言。进入工作台后，在「设置 → 常规 → 界面语言」中选择跟随系统、简体中文或 English，点击保存。应用内界面立即切换，部分 macOS 系统菜单和权限对话框可能需要重新启动应用。只有演示模式中的切换不保存。
