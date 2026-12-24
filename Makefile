@@ -14,7 +14,7 @@ build:
 	cp Info.plist "$(APP)/Contents/"
 	cp -R en.lproj zh-Hans.lproj "$(APP)/Contents/Resources/"
 	/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $(BUNDLE_ID)" "$(APP)/Contents/Info.plist"
-	xcrun swiftc -parse-as-library -O -swift-version 5 -target arm64-apple-macos15.0 App.swift Localization.swift Welcome.swift Reminders.swift AI.swift CCSwitch.swift Inbox.swift Workspace.swift Tracking.swift Settings.swift TaskBrief.swift Correspondence.swift Reply.swift MailReply.swift Reviews.swift SmartGroups.swift Tests.swift "$(CARGO_TARGET_DIR)/release/libthreadahead.a" -lsqlite3 -o "$(BIN)"
+	xcrun swiftc -parse-as-library -O -swift-version 5 -target arm64-apple-macos15.0 App.swift Localization.swift Welcome.swift Reminders.swift AI.swift CCSwitch.swift Inbox.swift Workspace.swift Tracking.swift Updates.swift Settings.swift TaskBrief.swift Correspondence.swift Reply.swift MailReply.swift Reviews.swift SmartGroups.swift Tests.swift "$(CARGO_TARGET_DIR)/release/libthreadahead.a" -lsqlite3 -o "$(BIN)"
 	codesign --force --sign "$(SIGN)" --identifier "$(BUNDLE_ID)" "$(APP)"
 	codesign --verify --strict "$(APP)"
 demo: build

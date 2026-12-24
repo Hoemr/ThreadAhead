@@ -19,6 +19,9 @@ func runTests() {
   precondition(list("all", box: "home").count == 2)
   precondition(list("people", q: "editor sample").count == 1)
   precondition(list("unread").first!.unread == 1 && list("flag").first!.newest.row == 1)
+  precondition(list("unread", box: "work").isEmpty)
+  precondition(list("unread", box: "home", q: "sample 1").isEmpty)
+  precondition(list("unread", box: "home", q: "sample 2").flatMap(\.mail).map(\.row) == [2])
   var outbound = letter(7, "self@example.org", "work")
   outbound.sentTo = ["editor@example.org", "other@example.org"]
   outbound.sentNames = ["Editorial Office", "Other"]
@@ -378,8 +381,10 @@ func runTests() {
   precondition(BriefInput.clean("**进度**[1]–[5]\n- 完成登记。") == "进度 完成登记。")
   testCorrespondence()
   testReviewGroups()
+  testMailUpdates()
   testSmartGroups()
   testReleaseFeatures()
+  testSoftwareUpdates()
   testLanguages()
   testAllocations()
   testReply()
@@ -433,6 +438,25 @@ func testLanguages() {
   precondition(L("%@ 封", 2) == "2 封" && L("主题：%@", userInput) == "主题：" + userInput)
   precondition(style.instructions(Draft()).contains("使用中文"))
   print("Language switching and", table.count, "English entries verified")
+}
+
+func testSoftwareUpdates() {
+  func sample(_ tag: String, preview: Bool = false, dmg: Bool = true) -> SoftwareRelease {
+    SoftwareRelease(
+      tag_name: tag, body: "## What's new\nFixes\n## 更新内容\n修复\n## Downloads\nDMG",
+      draft: false, prerelease: preview, assets: dmg ? [.init(name: "ThreadAhead.dmg")] : [])
+  }
+  let next = sample("v1.20.0")
+  precondition(next.newer(than: "1.9.99") && !next.newer(than: "1.20.0"))
+  precondition(!next.newer(than: "2.0.0") && sample("v1.20.1").newer(than: "1.20.0"))
+  precondition(next.notes(english: true) == "Fixes" && next.notes(english: false) == "修复")
+  precondition(
+    next.download.absoluteString
+      == "https://github.com/Hoemr/ThreadAhead/releases/download/v1.20.0/ThreadAhead.dmg")
+  precondition(!sample("v2.0.0", preview: true).valid && !sample("v2.0.0", dmg: false).valid)
+  for tag in ["v2.0.0-rc1", "v1", "v-1.2.3", "1.2.3/other", "v02.0.1", "v2.0.0?"] {
+    precondition(!sample(tag).valid)
+  }
 }
 
 func testReleaseFeatures() {
@@ -502,6 +526,37 @@ func testReleaseFeatures() {
   var update = waiting
   update.id = "update"
   precondition(h.followDate(Item(events: [update, waiting], decision: nil)) == nil)
+}
+
+func testMailUpdates() {
+  var err: NSDictionary?
+  precondition(NSAppleScript(source: MailReply.readScript)?.compileAndReturnError(&err) == true)
+  var history = History()
+  history.tracking = TrackingConfig(papers: true)
+  let now = Int(Date().timeIntervalSince1970)
+  var first = Event(
+    id: "receipt-1", original: "m1", sender: "desk@example.org",
+    subject: "Conference has received your submission titled "
+      + String(repeating: "text ", count: 36), received: now, key: "paper:title:a:1",
+    stage: "waiting", due: "", evidence: "", excerpt: "", flagged: false)
+  var second = first
+  second.key = "paper:title:b:2"
+  second.id = "receipt-2"
+  second.received += 1
+  history.update(Batch(checked: 1, missing: 0, events: [first]))
+  history.update(Batch(checked: 2, missing: 0, events: [first, second]))
+  let rows = TrackedRow.list(history.displayItems, grouping: TaskGrouping())
+  precondition(rows.map(\.id) == [second.key, first.key])
+  first.stage = "notice"
+  second.stage = "notice"
+  history.update(Batch(checked: 2, missing: 0, events: [first, second]))
+  precondition(history.messages.count == 2 && history.displayItems.isEmpty)
+  history.decisions[second.key] = Decision(
+    anchor: second.id, stage: .waiting, due: "", note: "Watch")
+  precondition(history.displayItems.count == 1 && history.displayItems.first?.stage == .waiting)
+  first.stage = "revise"
+  history.update(Batch(checked: 1, missing: 0, events: [first]))
+  precondition(history.displayItems.contains { $0.stage == .revise })
 }
 
 func testSmartGroups() {
@@ -618,8 +673,56 @@ func testReviewGroups() {
       && first.rounds.last!.reviewLabel == "已提交")
   precondition(first.current.due == replyDate && first.current.paper?.reportDue == due)
   let second = groups.first { $0.id == next.key }!.current
+  let dec24 = dayFormat.date(from: "2026-12-24")!
+  precondition(second.paper?.dateLine(stage: .invite) == "回应截止 \(replyDate)  ·  接审后 28 天交审")
+  precondition(second.reviewDecision(.review, acceptedOn: dec24).due == "2027-01-21")
+  var seven = next
+  seven.due = "2026-12-25"
+  seven.reviewInfo = ReviewInfo(title: "A Second Round", proposed: "", days: 7, outcome: nil)
+  let pending = Item(events: [seven, receipt, invitation], decision: nil)
+  var noReply = seven
+  noReply.due = ""
   precondition(
-    second.paper?.reportLabel == "接受后 28 天" && second.reviewDecision(.review).due.isEmpty)
+    Item(events: [noReply], decision: nil).paper?.dateLine(stage: .invite) == "接审后 7 天交审")
+  precondition(pending.due == seven.due && pending.paper?.reportDue == "")
+  let acceptedSeven = pending.reviewDecision(.review, acceptedOn: dec24)
+  let reviewing = Item(events: [seven], decision: acceptedSeven)
+  precondition(reviewing.due == "2026-12-31" && Page.tasks.matches(reviewing))
+  precondition(
+    reviewing.reviewDecision(.review, acceptedOn: dec24.addingTimeInterval(86400)).due
+      == reviewing.due)
+  var correction = acceptedSeven
+  correction.due = "2027-01-03"
+  precondition(
+    Item(events: [seven], decision: correction).reviewDecision(.review).due == correction.due)
+  var acceptance = seven
+  acceptance.stage = "review"
+  acceptance.id = "acceptance"
+  acceptance.due = ""
+  acceptance.received = Int(dec24.timeIntervalSince1970)
+  acceptance.reviewInfo = ReviewInfo(
+    title: "", proposed: "", days: nil, acceptance: true, outcome: nil)
+  var reminder = acceptance
+  reminder.id = "reminder"
+  reminder.received += 86400
+  reminder.reviewInfo = nil
+  precondition(Item(events: [reminder, seven], decision: nil).due.isEmpty)
+  precondition(Item(events: [reminder, seven], decision: acceptedSeven).due == "2026-12-31")
+  precondition(Item(events: [reminder, acceptance, seven], decision: nil).due == "2026-12-31")
+  reminder.due = "2027-01-06"
+  precondition(Item(events: [reminder, seven], decision: acceptedSeven).due == reminder.due)
+  var local = History()
+  local.decisions[seven.key] = acceptedSeven
+  let undo = local.finish([reviewing], outcome: .submitted)
+  precondition(local.decisions[seven.key]?.outcome == .submitted)
+  local.restore(undo)
+  precondition(
+    local.decisions[seven.key]?.due == "2026-12-31" && local.decisions[seven.key]?.stage == .review)
+  local.decisions[seven.key] = nil
+  let declined = local.finish([pending], outcome: .declined)
+  precondition(local.decisions[seven.key]?.outcome == .declined)
+  local.restore(declined)
+  precondition(local.decisions[seven.key] == nil)
   h.decisions[revision.key] = first.current.reviewDecision(.review)
   let accepted = h.items.first { $0.id == revision.key }!
   precondition(accepted.stage == .review && accepted.due == due)

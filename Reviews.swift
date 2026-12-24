@@ -4,6 +4,7 @@ struct ReviewInfo: Codable, Hashable {
   let title: String
   let proposed: String
   let days: Int?
+  var acceptance: Bool? = nil
   let outcome: ReviewOutcome?
 }
 
@@ -23,46 +24,74 @@ struct ReviewPaper {
   let base, title, replyDue, reportDue: String
   let interval: Int?
   let outcome: ReviewOutcome?
-  init?(events: [Event], chosen: Decision?) {
+  init?(events: [Event], decision: Decision?) {
     let e = events[0]
     guard e.source == "review" else { return nil }
-    let names = events.compactMap { $0.reviewInfo?.title }.filter { !$0.isEmpty }
-    guard !e.number.isEmpty || e.key.hasPrefix("title:") || !names.isEmpty else { return nil }
+    // A new invitation may reuse a title from a completed round.
+    let end = events.dropFirst().firstIndex { $0.stage == "closed" } ?? events.endIndex
+    let round = events[..<end]
+    let chosen = decision.flatMap { $0.anchor == e.id ? $0 : nil }
+    let names = round.compactMap { $0.reviewInfo?.title }.filter { !$0.isEmpty }
+    interval =
+      round.first { $0.stage == "invite" && $0.reviewInfo?.days != nil }?.reviewInfo?.days
+      ?? round.first { $0.reviewInfo?.acceptance == true }?.reviewInfo?.days
+    guard !e.number.isEmpty || e.key.hasPrefix("title:") || !names.isEmpty || interval != nil else {
+      return nil
+    }
     base =
       e.number.isEmpty
       ? e.group
       : e.number.replacingOccurrences(
         of: #"(?<=\d)[.-]?R\d{1,2}$"#, with: "", options: .regularExpression)
     title = names.first ?? (e.number.isEmpty ? e.subject : e.number)
-    let invitation = events.first { $0.stage == "invite" }
+    let invitation = round.first { $0.stage == "invite" }
     if let chosen, chosen.stage == .invite {
       replyDue = chosen.due
     } else {
       replyDue = invitation?.due ?? ""
     }
-    let confirmed = events.first { $0.stage == "review" && !$0.due.isEmpty }?.due
-    let proposed = events.compactMap { $0.reviewInfo?.proposed }.first { !$0.isEmpty }
+    let confirmed = round.first { $0.stage == "review" && !$0.due.isEmpty }?.due
+    let proposed = round.compactMap { $0.reviewInfo?.proposed }.first { !$0.isEmpty }
+    let receipt = round.last { $0.reviewInfo?.acceptance == true }
     if let chosen, chosen.stage == .review {
       reportDue = chosen.due
+    } else if let saved = chosen?.reportDue {
+      reportDue = saved
+    } else if let confirmed {
+      reportDue = confirmed
+    } else if e.stage == "review", let decision, decision.stage == .review,
+      round.contains(where: { $0.id == decision.anchor })
+    {
+      reportDue = decision.due
+    } else if let proposed {
+      reportDue = proposed
+    } else if let receipt, e.stage == "review" {
+      reportDue = Self.relativeDue(from: receipt.date, days: interval)
     } else {
-      reportDue = chosen?.reportDue ?? confirmed ?? proposed ?? ""
+      reportDue = ""
     }
-    interval = invitation?.reviewInfo?.days
     outcome = chosen == nil ? e.reviewInfo?.outcome : chosen?.outcome
   }
-  func dateLine(stage: Stage) -> String {
-    let report =
-      stage == .invite && !reportDue.isEmpty ? L("接受后交审 ") + reportLabel : L("交审 ") + reportLabel
-    if stage == .invite {
-      return L("回应 ") + (replyDue.isEmpty ? L("未注明") : replyDue) + "  ·  " + report
-    }
-    if stage.finished && reportDue.isEmpty { return "" }
-    return report
+  private static func relativeDue(from date: Date, days: Int?) -> String {
+    guard let days, days > 0,
+      let due = Calendar.current.date(byAdding: .day, value: days, to: date)
+    else { return "" }
+    return dayFormat.string(from: due)
   }
-  var reportLabel: String {
-    if !reportDue.isEmpty { return reportDue }
-    if let interval { return L("接受后 %@ 天", interval) }
-    return L("未注明")
+
+  func dueOnAcceptance(_ date: Date) -> String {
+    reportDue.isEmpty ? Self.relativeDue(from: date, days: interval) : reportDue
+  }
+
+  func dateLine(stage: Stage) -> String {
+    var dates: [String] = []
+    if stage == .invite && !replyDue.isEmpty { dates.append(L("回应截止 %@", replyDue)) }
+    if !reportDue.isEmpty {
+      dates.append(L("交审截止 %@", reportDue))
+    } else if !stage.finished, let interval {
+      dates.append(L("接审后 %@ 天交审", interval))
+    }
+    return dates.joined(separator: "  ·  ")
   }
 }
 
@@ -73,9 +102,16 @@ extension Item {
     return stage.label
   }
 
-  func reviewDecision(_ status: Stage, outcome: ReviewOutcome? = nil) -> Decision {
-    let activeDate =
-      status == .invite ? paper?.replyDue : status == .review ? paper?.reportDue : nil
+  func reviewDecision(_ status: Stage, outcome: ReviewOutcome? = nil, acceptedOn: Date = Date())
+    -> Decision
+  {
+    let activeDate: String?
+    switch status {
+    case .invite: activeDate = paper?.replyDue
+    case .review:
+      activeDate = stage == .review ? paper?.reportDue : paper?.dueOnAcceptance(acceptedOn)
+    default: activeDate = nil
+    }
     return Decision(
       anchor: event.id, stage: status, due: activeDate ?? "", note: decision?.note ?? "",
       outcome: outcome, reportDue: status == .review ? nil : paper?.reportDue)

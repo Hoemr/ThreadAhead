@@ -280,7 +280,6 @@
 "请在系统设置的「辅助功能」里允许 ThreadAhead 粘贴正文。" = "Allow ThreadAhead to paste text in System Settings → Accessibility.";
 "这份草稿没有原信标识，请从收件箱重新选择原信。" = "This draft has no source message ID. Select the original in your inbox.";
 "请先写好回信正文。" = "Write a reply first.";
-"无法加载回信脚本。" = "Could not load the reply script.";
 "请在系统设置的「隐私与安全性 → 自动化」允许 ThreadAhead 控制 Mail。" = "Allow ThreadAhead to control Mail in Privacy & Security → Automation.";
 "Mail 未完成原信回复（%@）。请检查原信是否还在收件箱，以及 Mail 是否已打开草稿。" = "Mail could not open the reply (%@). Check your inbox and open drafts.";
 "原信标识有变化，请刷新后重新选择。" = "The message ID changed. Refresh and select it again.";
@@ -349,15 +348,20 @@
 "已提交" = "Submitted";
 "已拒绝" = "Declined";
 "已撤销" = "Withdrawn";
-"接受后交审 " = "If accepted, due ";
-"交审 " = "Review due ";
-"回应 " = "Respond by ";
-"未注明" = "Unspecified";
-"接受后 %@ 天" = "%@ days after acceptance";
+"回应截止 %@" = "Respond by %@";
+"交审截止 %@" = "Review due %@";
+"接审后 %@ 天交审" = "Review due %@ days after acceptance";
 "审稿中" = "Reviewing";
 "仅更新本机记录" = "Local status only";
 "已接受 · 审稿中" = "Accepted · Reviewing";
 "已提交审稿意见" = "Review submitted";
+"已接审" = "Mark accepted";
+"已拒审" = "Mark declined";
+"已交审" = "Mark submitted";
+"原邀请摘要" = "Original invitation summary";
+"仅在本机标记已接受，仍需提交审稿意见。" = "Record acceptance locally. The review is still due.";
+"仅在本机标记已拒绝邀请。" = "Record the decline locally only.";
+"仅在本机标记已提交审稿意见。" = "Record the submission locally only.";
 "已拒绝邀请" = "Invitation declined";
 "编辑期限与备注…" = "Edit dates and note…";
 "修改这一轮的本地状态或截止日期" = "Change local status or deadline for this round";
@@ -407,7 +411,7 @@
 "读取本机邮件" = "Read mail on this Mac";
 "显示应用" = "Show app";
 "完全磁盘访问权限" = "Full Disk Access";
-"读取所选来信、创建原信回复" = "Read selection and open replies";
+"读取所选邮件、标为已读和回复" = "Selection, read status and replies";
 "自动化" = "Automation";
 "粘贴回复正文" = "Paste reply text";
 "已允许 · 辅助功能" = "Allowed · Accessibility";
@@ -429,7 +433,7 @@
 "近 90 天" = "Last 90 days";
 "缺少正文" = "Missing content";
 "本机邮件" = "Mail on this Mac";
-"只读本机邮件。处理事项不会改变 Mail 中的已读状态或旗标。" = "Read-only access. Task actions do not change read status or flags in Mail.";
+"浏览和处理事项不会自动设为已读。点击「标为已读」会同步到 Mail。" = "Browsing and task actions leave mail unread. Mark as Read updates Apple Mail.";
 "通用事项" = "General tasks";
 "审稿邀请与交审" = "Peer review invitations and reports";
 "投稿、返修与录用" = "Submissions, revisions and decisions";
@@ -826,7 +830,7 @@
 "%@ 封.one" = "%@ message";
 "%@ 天后截止.one" = "Due in %@ day";
 "提前 %@ 天及当天.one" = "%@ day before and on the day";
-"接受后 %@ 天.one" = "%@ day after acceptance";
+"接审后 %@ 天交审.one" = "Review due %@ day after acceptance";
 "%@ 项.one" = "%@ item";
 " · %@ 项.one" = " · %@ item";
 "逾期 %@ 天.one" = "%@ day overdue";
@@ -838,3 +842,35 @@
 "共计 %@" = "%@ total";
 "待处理数 %@ 已结束数 %@" = "%@ open · %@ done";
 
+"通知" = "Notice";
+"标为已读" = "Mark as Read";
+"全部标为已读" = "Mark All Read";
+"结果标为已读" = "Mark Results Read";
+"标记 %@ 封为已读" = "Mark %@ as Read";
+"在 Apple Mail 中标为已读" = "Mark as read in Apple Mail";
+"已读同步未完成" = "Read status not fully synced";
+"有 %@ 封邮件未能确认已读，请在 Mail 中核对。" = "Could not confirm read status for %@ messages. Check Mail.";
+"有 %@ 封邮件未能确认已读，请在 Mail 中核对。.one" = "Could not confirm read status for %@ message. Check Mail.";
+"Mail 未完成已读同步（%@）。" = "Mail could not sync read status (%@).";
+"无法加载 Mail 操作脚本。" = "Could not load the Mail automation script.";
+
+"关于" = "About";
+"版本 %@ · MIT 许可证" = "Version %@ · MIT License";
+"让重要的邮件都有下文。" = "Your inbox remembers what matters.";
+"将 Apple Mail 中的往来按事项归在一起，帮你看清下一步该做什么、在等谁回复。" = "Group messages from Apple Mail by task to see what’s next and whose reply you’re waiting for.";
+"在 GitHub 上查看项目" = "View project on GitHub";
+
+"每天自动检查更新" = "Check for updates daily";
+"仅向 GitHub 查询正式版，不发送邮件内容。" = "Checks GitHub for stable releases without sending mail content.";
+"ThreadAhead %@ 可用" = "ThreadAhead %@ is available";
+"打开 ThreadAhead 查看更新内容。" = "Open ThreadAhead to see what’s new.";
+"稍后提醒" = "Remind me later";
+"查看更新" = "View update";
+"检查更新" = "Check for updates";
+"检查失败，请检查网络或稍后重试。" = "Could not check for updates. Check your connection or try later.";
+"最新正式版 %@" = "Latest release %@";
+"已是最新版本" = "You’re up to date";
+"发布说明" = "Release notes";
+"下载后退出 ThreadAhead，打开 DMG 并替换原应用。通过 Homebrew 安装的用户请运行下方命令。" = "After downloading, quit ThreadAhead, open the DMG and replace the app. For Homebrew installations, run the command below.";
+"跳过此版本" = "Skip this version";
+"下载更新" = "Download update";

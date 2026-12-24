@@ -12,6 +12,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   case writing = "写作偏好"
   case memory = "工作记忆"
   case accounts = "邮箱账户"
+  case about = "关于"
   var id: Self { self }
   var icon: String {
     switch self {
@@ -24,6 +25,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .writing: "pencil.line"
     case .memory: "brain"
     case .accounts: "at"
+    case .about: "info.circle"
     }
   }
 }
@@ -32,6 +34,7 @@ struct SettingsPanel: View {
   @ObservedObject var model: Model
   @Environment(\.dismiss) private var dismiss
   @State private var page: SettingsPage
+  @State private var automaticUpdates: Bool
   @State private var languageChoice = Interface.shared.choice
   @State private var reminders: ReminderPreferences
   @State private var plan: TrackingConfig
@@ -70,6 +73,7 @@ struct SettingsPanel: View {
   init(model: Model, initial: SettingsPage) {
     self.model = model
     _page = State(initialValue: initial)
+    _automaticUpdates = State(initialValue: model.updates.enabled)
     _plan = State(initialValue: model.history.config)
     _reminders = State(initialValue: model.reminderPreferences)
     _groups = State(initialValue: model.history.eventGroups)
@@ -81,6 +85,7 @@ struct SettingsPanel: View {
       VStack(alignment: .leading, spacing: 5) {
         Text(L("设置")).font(.title2.bold()).padding(.leading, 10).padding(.bottom, 15)
         ForEach(SettingsPage.allCases) { entry in
+          if entry == .about { Spacer() }
           Button {
             page = entry
           } label: {
@@ -97,13 +102,6 @@ struct SettingsPanel: View {
               .contentShape(Rectangle())
           }.buttonStyle(.plain)
         }
-        Spacer()
-        Text(
-          "ThreadAhead  "
-            + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-              ?? "")
-        )
-        .font(.caption).foregroundStyle(.secondary).padding(.leading, 10)
       }.padding(.horizontal, 12).padding(.vertical, 22).frame(
         width: Interface.shared.english ? 185 : 156
       ).background(.bar)
@@ -134,6 +132,7 @@ struct SettingsPanel: View {
           case .writing: writing
           case .accounts: accounts
           case .memory: notes
+          case .about: about
           }
         }.formStyle(.grouped).toggleStyle(.switch).controlSize(.regular).id(page)
         Divider()
@@ -185,6 +184,26 @@ struct SettingsPanel: View {
       } message: { _ in
         Text(L("保存后移除这条规则的自动记录。原邮件和手动核对的记录会保留。"))
       }
+  }
+  private var about: some View {
+    VStack(spacing: 8) {
+      Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
+        .accessibilityHidden(true)
+      Text("ThreadAhead").font(.system(size: 25, weight: .bold))
+      Text(L("版本 %@ · MIT 许可证", SoftwareRelease.installed)).foregroundStyle(.secondary)
+      VStack(spacing: 6) {
+        Text(L("让重要的邮件都有下文。")).font(.title3.weight(.semibold))
+        Text(L("将 Apple Mail 中的往来按事项归在一起，帮你看清下一步该做什么、在等谁回复。"))
+          .foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+      }.multilineTextAlignment(.center).frame(maxWidth: 335).padding(.vertical, 15)
+      UpdateCheck(updates: model.updates)
+      Link(destination: URL(string: SoftwareRelease.project)!) {
+        HStack(spacing: 6) {
+          Text(L("在 GitHub 上查看项目"))
+          Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
+        }
+      }.buttonStyle(.link).padding(.top, 8)
+    }.frame(maxWidth: .infinity, minHeight: 390).listRowBackground(Color.clear)
   }
   @ViewBuilder var groupSettings: some View {
     if groups.isEmpty {
@@ -256,7 +275,7 @@ struct SettingsPanel: View {
         Button(L("显示应用")) { MailAccess.showApp() }
         Button(L("完全磁盘访问权限")) { MailAccess.openSettings() }
       }
-      LabeledContent(L("读取所选来信、创建原信回复")) {
+      LabeledContent(L("读取所选邮件、标为已读和回复")) {
         Button(L("自动化")) {
           NSWorkspace.shared.open(
             URL(
@@ -299,6 +318,8 @@ struct SettingsPanel: View {
         ForEach(InterfaceLanguage.allCases, id: \.self) { lang in Text(lang.label).tag(lang) }
       }
       Toggle(L("登录时启动 ThreadAhead"), isOn: $login)
+      Toggle(L("每天自动检查更新"), isOn: $automaticUpdates)
+        .help(L("仅向 GitHub 查询正式版，不发送邮件内容。"))
       Picker(L("启动时打开"), selection: $launchPage) {
         ForEach([Page.today, .tasks, .smart, .people, .unread, .waiting]) { p in
           Text(L(p.rawValue)).tag(p.rawValue)
@@ -325,7 +346,7 @@ struct SettingsPanel: View {
     } header: {
       Text(L("本机邮件"))
     } footer: {
-      Text(L("只读本机邮件。处理事项不会改变 Mail 中的已读状态或旗标。"))
+      Text(L("浏览和处理事项不会自动设为已读。点击「标为已读」会同步到 Mail。"))
     }
   }
   @ViewBuilder var tracking: some View {
@@ -669,6 +690,7 @@ struct SettingsPanel: View {
           model.reminderPreferences = reminders
           model.applyReminders()
         }
+        model.updates.setEnabled(automaticUpdates)
         model.refreshBrief()
         dismiss()
       } catch { self.error = error.localizedDescription }

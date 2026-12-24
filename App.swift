@@ -56,7 +56,7 @@ struct Problem: LocalizedError {
   init(_ text: String) { errorDescription = text }
 }
 enum Stage: String, CaseIterable, Codable {
-  case invite, review, revise, todo, waiting, check, accepted, closed
+  case invite, review, revise, todo, waiting, check, accepted, closed, notice
   var finished: Bool { self == .closed || self == .accepted }
   var label: String {
     switch self {
@@ -68,6 +68,7 @@ enum Stage: String, CaseIterable, Codable {
     case .review: L("待交审")
     case .check: L("需你决定")
     case .closed: L("已结束")
+    case .notice: L("通知")
     }
   }
   var icon: String {
@@ -80,6 +81,7 @@ enum Stage: String, CaseIterable, Codable {
     case .review: "doc.text"
     case .check: "questionmark.bubble"
     case .closed: "checkmark.circle"
+    case .notice: "info.circle"
     }
   }
   var color: Color {
@@ -92,6 +94,7 @@ enum Stage: String, CaseIterable, Codable {
     case .review: .blue
     case .check: .purple
     case .closed: .teal
+    case .notice: .secondary
     }
   }
 }
@@ -131,7 +134,7 @@ struct Item: Identifiable {
     let latest = events.first { $0.allocation?.reminder != true } ?? events[0]
     event = latest
     let chosen = decision.flatMap { $0.anchor == latest.id ? $0 : nil }
-    paper = ReviewPaper(events: events, chosen: chosen)
+    paper = ReviewPaper(events: events, decision: decision)
     referenceOnly = latest.isReferenceOnly
     let detected = latest.stage == "review" ? paper?.reportDue ?? latest.due : latest.due
     due = chosen?.due ?? (referenceOnly ? "" : detected)
@@ -293,18 +296,26 @@ struct Completion {
     let before: Decision?
   }
   let entries: [Entry]
+  let outcome: ReviewOutcome?
+  var label: String {
+    switch outcome {
+    case .submitted: L("已提交审稿意见")
+    case .declined: L("已拒绝邀请")
+    default: L("已处理 %@ 项", entries.count)
+    }
+  }
 }
 
 extension History {
-  mutating func finish(_ items: [Item]) -> Completion {
+  mutating func finish(_ items: [Item], outcome: ReviewOutcome? = nil) -> Completion {
     let entries = items.filter { !$0.stage.finished }.map { item in
       let entry = Completion.Entry(id: item.id, anchor: item.event.id, before: decisions[item.id])
       decisions[item.id] = Decision(
         anchor: item.event.id, stage: .closed, due: "", note: entry.before?.note ?? "",
-        reportDue: item.paper?.reportDue)
+        outcome: outcome, reportDue: item.paper?.reportDue)
       return entry
     }
-    return Completion(entries: entries)
+    return Completion(entries: entries, outcome: outcome)
   }
   mutating func restore(_ completion: Completion) {
     for e in completion.entries
@@ -353,12 +364,15 @@ final class MailWatch {
   private(set) var sent: [Letter] = []
   @Published var junkLetters: [Letter] = []
   @Published var sortingJunk = false
+  @Published var markingRead = false
+  @Published var readError = ""
   @Published var mailChange: MailChange?
   private(set) var mailLookup: [String: Letter] = [:]
   @Published var draft: Draft?
   @Published var assistant: Prompt?
   @Published var replySource: Correspondence?
   let shortcut = ReplyShortcut()
+  let updates = SoftwareUpdates()
   @Published var editing: Item?
   @Published var revision = 0
   @Published var loading = false
@@ -485,10 +499,10 @@ final class MailWatch {
     applyReminders()
     refreshBrief()
   }
-  @discardableResult func finish(_ chosen: [Item]) -> Bool {
+  @discardableResult func finish(_ chosen: [Item], outcome: ReviewOutcome? = nil) -> Bool {
     guard !blocked && !chosen.isEmpty else { return false }
     var next = history
-    let undo = next.finish(chosen)
+    let undo = next.finish(chosen, outcome: outcome)
     guard !undo.entries.isEmpty else { return false }
     do {
       try commit(next, changed: Set(undo.entries.map(\.id)))
@@ -594,6 +608,13 @@ struct Editor: View {
       }.pickerStyle(.menu)
         .onChange(of: stage) {
           guard let paper = item.paper else { return }
+          if stage == .review && reportDate == nil {
+            reportDate = dayFormat.date(from: item.reviewDecision(.review).due)
+          } else if stage != .review && paper.reportDue.isEmpty,
+            reportDate.map({ dayFormat.string(from: $0) }) == paper.dueOnAcceptance(Date())
+          {
+            reportDate = nil
+          }
           let date = stage == .invite ? dayFormat.date(from: paper.replyDue) : nil
           includeDate = date != nil
           when = date ?? Date()
@@ -605,7 +626,14 @@ struct Editor: View {
       if item.paper != nil && (stage == .invite || stage == .review) {
         Toggle(
           L("设置交审期限"),
-          isOn: Binding(get: { reportDate != nil }, set: { reportDate = $0 ? Date() : nil }))
+          isOn: Binding(
+            get: { reportDate != nil },
+            set: { enabled in
+              let suggested = item.paper.flatMap {
+                dayFormat.date(from: $0.dueOnAcceptance(Date()))
+              }
+              reportDate = enabled ? (suggested ?? Date()) : nil
+            }))
         if reportDate != nil {
           DatePicker(
             L("交审日期"), selection: Binding(get: { reportDate ?? Date() }, set: { reportDate = $0 }),
@@ -788,16 +816,36 @@ struct Details: View {
               (item.days ?? 9) < 3 ? Color.orange : .secondary)
         }
         if !summary.details.isEmpty {
-          Text(verbatim: summary.details).lineSpacing(5).textSelection(.enabled).fixedSize(
-            horizontal: false, vertical: true)
+          let details = Text(verbatim: summary.details).lineSpacing(5).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+          if item.event.stage == "invite" && item.stage != .invite && summary.generated {
+            DisclosureGroup(L("原邀请摘要")) { details }
+          } else {
+            details
+          }
         }
         if let note = item.decision?.note, !note.isEmpty {
           Label(note, systemImage: "note.text").textSelection(.enabled).foregroundStyle(.secondary)
         }
-        ViewThatFits(in: .horizontal) {
-          controls(summary)
-          controls(summary).labelStyle(.iconOnly)
-        }
+        HStack(spacing: 9) {
+          if !bulk {
+            switch item.stage {
+            case .invite:
+              Button(L("已接审")) { model.change(item, item.reviewDecision(.review)) }
+                .buttonStyle(.borderedProminent).help(L("仅在本机标记已接受，仍需提交审稿意见。"))
+              Button(L("已拒审")) { model.finish([item], outcome: .declined) }
+                .help(L("仅在本机标记已拒绝邀请。"))
+            case .review:
+              Button(L("已交审")) { model.finish([item], outcome: .submitted) }
+                .buttonStyle(.borderedProminent).help(L("仅在本机标记已提交审稿意见。"))
+            default: EmptyView()
+            }
+          }
+          ViewThatFits(in: .horizontal) {
+            controls(summary)
+            controls(summary).labelStyle(.iconOnly)
+          }
+        }.fixedSize(horizontal: false, vertical: true)
         if item.current { Button(L("撤销手动标记")) { model.change(item, nil) }.buttonStyle(.link) }
         if !model.aiError.isEmpty { Text(model.aiError).foregroundStyle(.red) }
         Divider()
@@ -825,7 +873,7 @@ struct Details: View {
   }
   private func controls(_ summary: ActionSummary) -> some View {
     HStack(spacing: 9) {
-      if !item.stage.finished && item.stage != .check && !bulk {
+      if [.todo, .waiting, .revise].contains(item.stage) && !bulk {
         Button(L("已处理"), systemImage: "checkmark.circle") { model.finish([item]) }.buttonStyle(
           .borderedProminent)
       }
@@ -929,6 +977,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
           }
         } else {
           InboxView(model: model).onAppear {
+            model.updates.start()
             if model.watch == nil && !model.blocked { model.start() }
             let open = openWindow
             delegate.reopen = { open(id: "inbox") }
@@ -952,6 +1001,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
           .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             model.scan()
           }
+          .safeAreaInset(edge: .top, spacing: 0) { UpdateBanner(updates: model.updates) }
           .sheet(isPresented: $guide) {
             Welcome(close: { guide = false }).frame(width: 850, height: 610)
           }

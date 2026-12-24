@@ -338,7 +338,7 @@ extension History {
   var displayItems: [Item] {
     let plan = config
     let result = items.filter {
-      $0.decision != nil || (plan.enabled($0.event) && !$0.referenceOnly)
+      $0.stage != .notice && ($0.decision != nil || (plan.enabled($0.event) && !$0.referenceOnly))
     }
     let matched = Set(
       result.filter { $0.event.key.hasPrefix("rule:") }.flatMap { $0.events.map(\.original) }.filter

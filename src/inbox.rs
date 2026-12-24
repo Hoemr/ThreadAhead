@@ -116,6 +116,19 @@ pub unsafe extern "C" fn review_body(path: *const c_char) -> *mut c_char {
 }
 
 fn paper_state(s: &str) -> Option<&'static str> {
+    let (subject, body) = s.split_once('\n').unwrap_or((s, ""));
+    // An acknowledgement can quote a paper title containing "review" or "revision".
+    // Decide from the actual request, not the quoted title.
+    if let Some(receipt) =
+        re!(r"(?i)^.{1,120}\b(?:has|have) received your submission\b").find(subject)
+    {
+        if re!(r"(?i)\b(?:major|minor) revision(?:s)? (?:required|requested)|revise and resubmit|请提交修改稿").is_match(body) {
+            return Some("revise");
+        }
+        let action = tracking::general(receipt.as_str(), body, true, false) == Some("todo")
+            || re!(r"(?i)(?:^|[.!?:]\s+)(?:action|response) required\b|\b(?:you|authors?) must (?:upload|submit|confirm|complete|respond|provide)\b|请(?:补交|完善)").is_match(body);
+        return Some(if action { "todo" } else { "notice" });
+    }
     if re!(r"(?i)reviewer invitation|invitation to (?:re-)?review|as a reviewer|reviewer notification|审稿邀请|征稿").is_match(s){return None}
     if re!(r"(?i)(?:your |the )?(?:manuscript|article|paper|submission).{0,60}(?:has been accepted|is accepted for|acceptance notification)|acceptance of (?:your |the )?(?:paper|manuscript)|(?:您的|您提交的|贵组的)(?:论文|稿件).{0,24}(?:已被录用|决定录用|已录用|接收发表)|^.{0,22}录用通知(?:书|$|[（(])").is_match(s){return Some("accepted")}
     if re!(r"(?i)(?:manuscript|submission|paper).{0,60}(?:has been rejected|was rejected|was not accepted|is not accepted)|拒稿通知")
@@ -388,13 +401,13 @@ pub(super) fn collect(
                     out.missing += 1
                 }
                 let head = body.chars().take(800).collect::<String>();
-                let review_stage = if incoming && review {
-                    classify(s, &body)
+                let paper_stage = if incoming && paper {
+                    paper_state(&format!("{s}\n{head}"))
                 } else {
                     None
                 };
-                let paper_stage = if incoming && paper {
-                    paper_state(&format!("{s}\n{head}"))
+                let review_stage = if incoming && review && paper_stage != Some("notice") {
+                    classify(s, &body)
                 } else {
                     None
                 };
@@ -525,6 +538,45 @@ pub(super) fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn conference_receipts() {
+        let receipt = "Conference 2027 has received your submission titled A study of peer review";
+        assert_eq!(paper_state(receipt), Some("notice"));
+        assert_eq!(
+            paper_state(&format!("Action required: {receipt}")),
+            Some("todo")
+        );
+        assert_eq!(
+            paper_state(&format!("{receipt} and Please Confirm Your Results")),
+            Some("notice")
+        );
+        assert_eq!(
+            paper_state(
+                "Annual Meeting Commitment Site has received your submission titled Major revisions\nNo response required."
+            ),
+            Some("notice")
+        );
+        assert_eq!(
+            paper_state(&format!(
+                "{receipt}\nPlease confirm the author list by Jan 2, 2027."
+            )),
+            Some("todo")
+        );
+        assert_eq!(
+            paper_state(&format!(
+                "{receipt}\nYou must upload the camera-ready manuscript."
+            )),
+            Some("todo")
+        );
+        assert_eq!(
+            paper_state(&format!("{receipt}\nMajor revisions required")),
+            Some("revise")
+        );
+        assert_eq!(
+            paper_state("Your manuscript is under review"),
+            Some("waiting")
+        );
+    }
     #[test]
     fn publication() {
         assert_eq!(paper_state("Submission confirmation"), Some("waiting"));

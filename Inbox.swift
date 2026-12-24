@@ -4,8 +4,9 @@ import SwiftUI
 @_silgen_name("review_body") private func reviewBody(_ path: UnsafePointer<CChar>)
   -> UnsafeMutablePointer<CChar>
 struct Letter: Identifiable, Decodable, Sendable {
-  let row: Int, account: String, sender: String, name: String, subject: String, received: Int,
-    unread: Bool, flagged: Bool, summary: String, thread: String, path: String
+  let row: Int, account: String, sender: String, name: String, subject: String, received: Int
+  var unread: Bool
+  let flagged: Bool, summary: String, thread: String, path: String
   var sentTo: [String]? = nil
   var sentNames: [String]? = nil
   var sentAt: Int? = nil
@@ -185,6 +186,27 @@ struct MailChange {
   let movedToJunk: Bool
 }
 extension Model {
+  func markRead(_ requested: [Letter]) {
+    guard !markingRead else { return }
+    let current = Set(letters.lazy.filter(\.unread).map(\.row))
+    let targets = requested.filter { $0.unread && current.contains($0.row) }
+    guard !targets.isEmpty else { return }
+    markingRead = true
+    Task {
+      defer { markingRead = false }
+      do {
+        let confirmed = try await Task.detached(priority: .userInitiated) {
+          try MailReply.markRead(targets)
+        }.value
+        var next = letters
+        for i in next.indices where confirmed.contains(next[i].row) { next[i].unread = false }
+        setLetters(next + junkLetters, sent: sent, patterns: patterns)
+        if confirmed.count != targets.count {
+          readError = L("有 %@ 封邮件未能确认已读，请在 Mail 中核对。", targets.count - confirmed.count)
+        }
+      } catch { readError = error.localizedDescription }
+    }
+  }
   func moveMail(_ letter: Letter, toJunk: Bool, undo: Bool = false) {
     guard !blocked && !sortingJunk else { return }
     let previous = history.config
@@ -354,6 +376,10 @@ struct Reader: View {
             .foregroundStyle(.secondary).fixedSize()
             .help(L("来自 Apple Mail 已发送邮箱，不能确认对方已收到。"))
         } else if l.junk == nil {
+          if l.unread {
+            Button(L("标为已读"), systemImage: "envelope.open") { model.markRead([l]) }
+              .labelStyle(.iconOnly).help(L("在 Apple Mail 中标为已读")).disabled(model.markingRead)
+          }
           Button(L("移到垃圾邮件"), systemImage: "exclamationmark.octagon") {
             model.moveMail(l, toJunk: true)
           }.labelStyle(.iconOnly).help(L("仅在 ThreadAhead 标记为垃圾邮件")).disabled(model.sortingJunk)

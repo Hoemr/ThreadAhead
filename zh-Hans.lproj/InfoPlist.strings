@@ -1,1 +1,1 @@
-"NSAppleEventsUsageDescription" = "读取选中的来信及本人地址，在 Mail 原对话打开回复并填写正文和收件人。仅由你手动发送。";
+"NSAppleEventsUsageDescription" = "应你的操作标记邮件为已读、读取所选邮件及本人地址、打开原信回复并填写草稿。仅由你手动发送。";

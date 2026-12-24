@@ -49,6 +49,75 @@ enum MailReply {
       end tell
     end compose
     """
+  static func run(_ source: String, handler: String, args: NSAppleEventDescriptor) throws
+    -> NSAppleEventDescriptor
+  {
+    let event = NSAppleEventDescriptor(
+      eventClass: AEEventClass(kASAppleScriptSuite),
+      eventID: AEEventID(kASSubroutineEvent), targetDescriptor: nil,
+      returnID: AEReturnID(kAutoGenerateReturnID),
+      transactionID: AETransactionID(kAnyTransactionID))
+    event.setParam(.init(string: handler), forKeyword: AEKeyword(keyASSubroutineName))
+    event.setParam(args, forKeyword: AEKeyword(keyDirectObject))
+    var failure: NSDictionary?
+    guard let script = NSAppleScript(source: source) else { throw Problem(L("无法加载 Mail 操作脚本。")) }
+    let result = script.executeAppleEvent(event, error: &failure)
+    if let code = failure?[NSAppleScript.errorNumber] as? Int {
+      if code == -1743 { throw Problem(L("请在系统设置的「隐私与安全性 → 自动化」允许 ThreadAhead 控制 Mail。")) }
+      if handler == "markread" { throw Problem(L("Mail 未完成已读同步（%@）。", code)) }
+      throw Problem(L("Mail 未完成原信回复（%@）。请检查原信是否还在收件箱，以及 Mail 是否已打开草稿。", code))
+    }
+    return result
+  }
+
+  // Use Mail's message class code because "message id" is also an RFC header property.
+  static let readScript = """
+    on markread(targets)
+      set confirmed to {}
+      tell application "Mail"
+        repeat with entry in targets
+          set rowNumber to item 1 of entry
+          set expectedSender to item 2 of entry
+          set expectedSubject to item 3 of entry
+          try
+            set msg to «class mssg» id rowNumber of inbox
+            set actualSender to extract address from (sender of msg)
+            if (id of msg is rowNumber) and (actualSender is expectedSender) and ((subject of msg as text) is expectedSubject) then
+              set read status of msg to true
+              if read status of msg then set end of confirmed to rowNumber
+            end if
+          on error number errCode
+            if errCode is -1743 then error number errCode
+          end try
+        end repeat
+      end tell
+      return confirmed
+    end markread
+    """
+
+  static func markRead(_ letters: [Letter]) throws -> Set<Int> {
+    let targets = NSAppleEventDescriptor.list()
+    for letter in letters {
+      guard !letter.isSent, letter.unread, letter.junk == nil, let row = Int32(exactly: letter.row),
+        row > 0
+      else { continue }
+      let entry = NSAppleEventDescriptor.list()
+      entry.insert(.init(int32: row), at: 0)
+      entry.insert(.init(string: letter.sender), at: 0)
+      entry.insert(.init(string: letter.subject), at: 0)
+      targets.insert(entry, at: 0)
+    }
+    guard targets.numberOfItems > 0 else { return [] }
+    let args = NSAppleEventDescriptor.list()
+    args.insert(targets, at: 0)
+    let result = try run(readScript, handler: "markread", args: args)
+    var confirmed = Set<Int>()
+    for i in 0..<result.numberOfItems {
+      if let row = result.atIndex(i + 1)?.int32Value { confirmed.insert(Int(row)) }
+    }
+    return confirmed
+  }
+
   static func open(_ draft: Draft) throws -> Int {
     guard AXIsProcessTrusted() else { throw Problem(L("请在系统设置的「辅助功能」里允许 ThreadAhead 粘贴正文。")) }
     let (to, cc) = try draft.checkedRecipients()
@@ -72,20 +141,7 @@ enum MailReply {
     args.insert(list(to), at: 0)
     args.insert(list(cc), at: 0)
     args.insert(.init(string: draft.subject), at: 0)
-    let event = NSAppleEventDescriptor(
-      eventClass: AEEventClass(kASAppleScriptSuite),
-      eventID: AEEventID(kASSubroutineEvent), targetDescriptor: nil,
-      returnID: AEReturnID(kAutoGenerateReturnID),
-      transactionID: AETransactionID(kAnyTransactionID))
-    event.setParam(.init(string: "compose"), forKeyword: AEKeyword(keyASSubroutineName))
-    event.setParam(args, forKeyword: AEKeyword(keyDirectObject))
-    var failure: NSDictionary?
-    guard let script = NSAppleScript(source: source) else { throw Problem(L("无法加载回信脚本。")) }
-    let result = script.executeAppleEvent(event, error: &failure)
-    if let code = failure?[NSAppleScript.errorNumber] as? Int {
-      if code == -1743 { throw Problem(L("请在系统设置的「隐私与安全性 → 自动化」允许 ThreadAhead 控制 Mail。")) }
-      throw Problem(L("Mail 未完成原信回复（%@）。请检查原信是否还在收件箱，以及 Mail 是否已打开草稿。", code))
-    }
+    let result = try run(source, handler: "compose", args: args)
     if result.stringValue == "changed" { throw Problem(L("原信标识有变化，请刷新后重新选择。")) }
     if result.stringValue == "existing" {
       throw Problem(L("Mail 已打开同名窗口。请复制修改后的正文到原窗口，或关闭原窗口后再试。"))

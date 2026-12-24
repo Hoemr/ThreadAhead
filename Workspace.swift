@@ -94,6 +94,26 @@ extension History {
     return summary.title
   }
 }
+// List needs exactly one stable row per element, including during a live scan.
+enum TrackedRow: Identifiable {
+  case item(Item)
+  case collection(EventCollection)
+  var id: String {
+    switch self {
+    case .item(let i): i.id
+    case .collection(let c): c.id
+    }
+  }
+  static func list(_ records: [Item], grouping: TaskGrouping) -> [Self] {
+    var rows = [Self]()
+    for item in records {
+      for collection in grouping.starts[item.id] ?? [] { rows.append(.collection(collection)) }
+      if !grouping.covered.contains(item.id) { rows.append(.item(item)) }
+    }
+    return rows
+  }
+}
+
 struct EventRow: View {
   let item: Item
   let page: Page
@@ -103,7 +123,8 @@ struct EventRow: View {
     let urgent = item.stage != .check && !item.stage.finished && (item.days ?? 99) < 3
     VStack(alignment: .leading, spacing: 5) {
       Text(verbatim: history.rowTitle(item)).font(.system(size: 14, weight: .medium))
-        .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+        .lineLimit(2).fixedSize(horizontal: false, vertical: true).frame(
+          maxWidth: .infinity, alignment: .leading)
       HStack(spacing: 6) {
         if item.stage == .check {
           Text(item.decisionReason).foregroundStyle(.secondary).lineLimit(1)
@@ -124,7 +145,8 @@ struct EventRow: View {
           urgent ? Color.orange : Color.secondary
         ).fixedSize()
       }.font(.system(size: 12)).foregroundStyle(.secondary)
-    }.contentShape(Rectangle()).help(item.event.subject)
+    }.fixedSize(horizontal: false, vertical: true).contentShape(Rectangle()).help(
+      item.event.subject)
   }
 }
 
@@ -176,6 +198,7 @@ struct InboxView: View {
   }
   var count: Int {
     if page == .smart { return collections.count }
+    if page == .unread { return groups.reduce(0) { $0 + $1.unread } }
     if page.folder != nil { return groups.count }
     if page == .drafts { return drafts.count }
     return items.count
@@ -208,10 +231,14 @@ struct InboxView: View {
       if page.folder == nil || page == .sent || !model.accounts.contains(account) { account = "" }
     }
     .onChange(of: search) {
+      if page == .unread { working = true }
       selected = nil
       checked.removeAll()
     }
-    .onChange(of: account) { selected = nil }
+    .onChange(of: account) {
+      if page == .unread { working = true }
+      selected = nil
+    }
     .onChange(of: junkFilter) { selected = nil }
     .onChange(of: model.suggestionCount) {
       if model.suggestionCount == 0 && junkFilter == "建议复查" { junkFilter = "全部" }
@@ -238,7 +265,7 @@ struct InboxView: View {
         }.padding(.horizontal, 18).padding(.vertical, 9).background(.bar)
       } else if let undo = model.completion {
         HStack(spacing: 14) {
-          Label(L("已处理 %@ 项", undo.entries.count), systemImage: "checkmark.circle.fill")
+          Label(undo.label, systemImage: "checkmark.circle.fill")
             .foregroundStyle(.teal)
           Button(L("撤销")) { model.undoCompletion() }.buttonStyle(.link)
           Spacer()
@@ -282,6 +309,15 @@ struct InboxView: View {
           }
         }.padding(12).background(.orange.opacity(0.12))
       }
+    }
+    .alert(
+      L("已读同步未完成"),
+      isPresented: Binding(
+        get: { !model.readError.isEmpty }, set: { if !$0 { model.readError = "" } })
+    ) {
+      Button(L("确定")) {}
+    } message: {
+      Text(model.readError)
     }
     .sheet(item: $editingGroup) { group in
       SmartGroupEditor(
@@ -411,7 +447,12 @@ struct InboxView: View {
             checked.removeAll()
           }.disabled(items.isEmpty && !bulk)
         }
-        if working {
+        if page == .unread && !groups.isEmpty {
+          Button(search.isEmpty && account.isEmpty ? L("全部标为已读") : L("结果标为已读")) {
+            model.markRead(groups.flatMap(\.mail))
+          }.disabled(working || model.markingRead)
+        }
+        if working || model.markingRead {
           ProgressView().controlSize(.small)
         } else if page != .waiting && page != .junk && page != .smart {
           Text("\(count)").font(.headline.monospacedDigit()).foregroundStyle(.secondary)
@@ -512,6 +553,12 @@ struct InboxView: View {
           ).tag(g.id)
             .contextMenu {
               if !g.newest.isSent && page != .junk {
+                if g.unread > 0 {
+                  Button(g.unread == 1 ? L("标为已读") : L("标记 %@ 封为已读", g.unread)) {
+                    model.markRead(g.mail)
+                  }
+                  .disabled(working || model.markingRead)
+                }
                 Button(L("切换置顶")) { model.togglePin(g.newest.contact) }
               }
               if !g.newest.isSent && g.mail.count == 1 {
@@ -534,39 +581,37 @@ struct InboxView: View {
         let grouped =
           page == .tasks && search.isEmpty
           ? TaskGrouping(records: records, collections: collections) : TaskGrouping()
-        List(selection: $selected) {
-          ForEach(records) { item in
-            ForEach(grouped.starts[item.id] ?? []) { collection in
-              GroupSummaryRow(collection: collection).tag(collection.id)
-                .contextMenu { Button(L("编辑组…")) { editingGroup = collection.group } }
-            }
-            if !grouped.covered.contains(item.id) {
-              HStack(alignment: .top, spacing: 10) {
-                if page == .waiting && bulk {
-                  Toggle(
-                    L("选择此项"),
-                    isOn: Binding(
-                      get: { checked.contains(item.event.id) },
-                      set: { flag in
-                        if flag {
-                          checked.insert(item.event.id)
-                        } else {
-                          checked.remove(item.event.id)
-                        }
-                      })
-                  ).labelsHidden().toggleStyle(.checkbox).padding(.top, 2)
-                }
-                EventRow(item: item, page: page, history: model.history)
-              }.padding(.vertical, 8).tag(item.id).contextMenu {
-                GroupMembership(item: item, model: model) { editingGroup = $0 }
-                if let l = model.mailLookup[item.newest.mailKey] {
-                  Button(L("将最新来信移到垃圾邮件")) { model.moveMail(l, toJunk: true) }.disabled(
-                    model.sortingJunk)
-                }
+        List(TrackedRow.list(records, grouping: grouped), selection: $selected) { row in
+          switch row {
+          case .collection(let collection):
+            GroupSummaryRow(collection: collection).tag(collection.id)
+              .contextMenu { Button(L("编辑组…")) { editingGroup = collection.group } }
+          case .item(let item):
+            HStack(alignment: .top, spacing: 10) {
+              if page == .waiting && bulk {
+                Toggle(
+                  L("选择此项"),
+                  isOn: Binding(
+                    get: { checked.contains(item.event.id) },
+                    set: { flag in
+                      if flag {
+                        checked.insert(item.event.id)
+                      } else {
+                        checked.remove(item.event.id)
+                      }
+                    })
+                ).labelsHidden().toggleStyle(.checkbox).padding(.top, 2)
+              }
+              EventRow(item: item, page: page, history: model.history)
+            }.padding(.vertical, 8).tag(item.id).contextMenu {
+              GroupMembership(item: item, model: model) { editingGroup = $0 }
+              if let l = model.mailLookup[item.newest.mailKey] {
+                Button(L("将最新来信移到垃圾邮件")) { model.moveMail(l, toJunk: true) }.disabled(
+                  model.sortingJunk)
               }
             }
           }
-        }.listStyle(.inset)
+        }.listStyle(.inset).id(page)
       }
     }.overlay {
       if count == 0 && !model.loading && !working {

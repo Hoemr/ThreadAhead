@@ -45,6 +45,10 @@ Open **ThreadAhead** from Applications. To update later, run `brew upgrade --cas
 2. Drag **ThreadAhead** onto **Applications** in the disk window, then eject the disk.
 3. Open **ThreadAhead** from Applications. Try the fictional examples before connecting Apple Mail.
 
+### Staying up to date
+
+Using 1.16.0? Upgrade once with the DMG or Homebrew above. From 1.17.0, open **Settings → About → Check for updates** to see the latest stable release. You can download the DMG, use the Homebrew command, ask for a reminder tomorrow or skip that version.
+
 ### First launch
 
 > [!IMPORTANT]
@@ -103,7 +107,9 @@ Bring a Chat Completions endpoint or select a compatible CC Switch profile. Use 
 | Capability | Access and limits |
 | --- | --- |
 | Local tracking | Reads Apple Mail’s local V10 index and synced messages. Full Disk Access is broad. Changes to Mail’s private storage format or incomplete sync can cause missed items. Check important dates in the original. |
+| Update checks | Once a day by default while running after you connect Apple Mail. The app requests public release information from GitHub without sending mail content or credentials. Disable under **Settings → General**. Installation is manual. |
 | AI assistance | Off by default. Selected content goes to the service you configure. Review automatic sharing under **Settings → Data & privacy**. |
+| Mark as Read | Browsing and completing a task leave read status unchanged. Choose **Mark as Read** to update Apple Mail via Automation. In **Unread**, one click marks all messages matching the current account and search filters as read. |
 | Reply in Mail | Uses Automation and Accessibility to open the original thread and paste a reply. This replaces the clipboard. You send the message yourself. A Sent copy does not confirm delivery. |
 | Local history | Excerpts, decisions and drafts live in `~/Library/Application Support/ThreadAhead/` without separate encryption. Keep this directory out of issue reports. |
 

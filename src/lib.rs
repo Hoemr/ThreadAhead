@@ -45,6 +45,7 @@ struct ReviewInfo {
     title: String,
     proposed: String,
     days: Option<u32>,
+    acceptance: bool,
     outcome: Option<&'static str>,
 }
 #[derive(Serialize)]
@@ -72,12 +73,18 @@ fn candidate(s: &str) -> bool {
     re!(r"(?i)review|referee|邀审|催审|审稿|审阅|评审|评阅|外审|审理稿|稿件.*邀请|invitation|(?:request|reminder).*(?:paper|manuscript|article)|(?:manuscript|submission) (?:id|no\.|number)").is_match(s)
 }
 
+fn acceptance(text: &str) -> bool {
+    re!(r"(?i)thank you for (?:agreeing|accepting).{0,55}(?:review|referee)|(?:you have|you.ve) (?:agreed|accepted).{0,50}review|感谢您.{0,8}(?:接受|同意).{0,10}(?:审|评阅)").is_match(text)
+}
+
 fn classify(subject: &str, body: &str) -> Option<&'static str> {
     let head: String = body.chars().take(1100).collect();
     let text = format!("{subject}\n{head}");
     if re!(r"(?i)reviewer (?:notification|notice) of editor decision|on (?:a |your )?paper you are reviewing|on your (?:submitted )?(?:paper|submission)|reviewer response has|pull request|review requested on|product review|weekly review|literature review|please review your proof|invitation to submit|征稿启事|担任编委或审稿人|invitation to review journal\b|reviewer bidding|bidding reminder").is_match(subject){return None}
     if re!(r"(?i)thank you for declining (?:the |this )?(?:invitation|request) to review|thank (?:you|s) for (?:the review of|submitting (?:your |the |a )?(?:review|report)|reviewing (?:the |this |manuscript|article|paper)|your (?:completed )?review (?:of|for))|(?:your (?:review|report)|review report) (?:has been |was |is )?(?:successfully )?(?:submitted|received)|(?:we have|we.ve) received your (?:review|report)|(?:review|invitation|request) (?:has been |is |was )?(?:cancelled|canceled|withdrawn|rescinded|no longer (?:needed|required))|no longer (?:need|require) your review|declined (?:the |this )?invitation|thank you for your review on\b|感谢您(?:提交|完成|审阅)|已收到您.{0,10}(?:意见|报告)|(?:审稿|邀审).{0,5}取消|取消.{0,5}(?:邀审|审稿)|无需.{0,6}审稿").is_match(&text){return Some("closed")}
-    if re!(r"(?i)thank you for (?:agreeing|accepting).{0,55}(?:review|referee)|(?:you have|you.ve) (?:agreed|accepted).{0,50}review|感谢您.{0,8}(?:接受|同意).{0,10}(?:审|评阅)").is_match(&text){return Some("review")}
+    if acceptance(&text) {
+        return Some("review");
+    }
     if re!(r"(?i)(?:invitation|invited|invite you|request) (?:you )?to (?:peer[- ]|re-?)?(?:review|referee)|(?:peer[- ]?)?review(?:er)? (?:invitation|request)|request for (?:a |your )?(?:re-?)?(?:review|evaluation of .*manuscript)|invitation (?:to act|to serve) as (?:a )?(?:reviewer|referee)|invitation (?:as|for) (?:a )?(?:reviewer|referee)|(?:审稿|评审|审阅|外审|评阅)邀[请约]|邀[请您].{0,16}(?:审稿|评审|审阅|评阅)|邀审|请您审[阅理]|response to (?:our|the) invitation").is_match(subject) {return Some("invite")}
     if re!(r"(?i)(?:your |the )?review (?:assignment |report )?(?:is |will be |was )?(?:overdue|due|deadline)|review assignment for|review reminder|reminder.{0,45}(?:your review|to submit.{0,12}review)|review for .{1,100} - (?:due|reminder)|(?:审稿|评审|审阅|外审).{0,8}(?:催|逾期|到期|期限|截止|提醒)|催审|请尽快.{0,10}审稿").is_match(subject){return Some("review")}
     if re!(r"(?i)invite you to (?:peer[- ]|re-?)?review|would you (?:be (?:able|willing) to )?(?:review|referee)|willing to (?:undertake|review)|respond to (?:this|our) invitation|accept or decline (?:this|the) invitation|诚邀您.{0,16}审|邀请您.{0,20}(?:审稿|评审)").is_match(&head){return Some("invite")}
@@ -186,6 +193,12 @@ fn review_info(stage: &str, subject: &str, raw: &str, received: i64) -> ReviewIn
         title,
         proposed,
         days,
+        acceptance: stage == "review"
+            && !re!(r"(?i)reminder|overdue|催审|提醒|逾期").is_match(subject)
+            && acceptance(&format!(
+                "{subject}\n{}",
+                text.chars().take(1100).collect::<String>()
+            )),
         outcome,
     }
 }
@@ -362,6 +375,17 @@ mod tests {
             time,
         );
         assert_eq!(terms.days, Some(28));
+        let invitation = review_info(
+            "invite",
+            "",
+            "The due date is 7 days from your acceptance.",
+            time,
+        );
+        assert_eq!(invitation.days, Some(7));
+        assert!(!invitation.acceptance);
+        let accepted = "Thank you for agreeing to review this paper.";
+        assert!(review_info("review", "", accepted, time).acceptance);
+        assert!(!review_info("review", "Review reminder", accepted, time).acceptance);
         assert_eq!(
             deadline(
                 "invite",
