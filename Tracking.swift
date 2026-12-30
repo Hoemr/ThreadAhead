@@ -349,6 +349,87 @@ extension History {
   }
 }
 
+extension Event {
+  func expectsReply(summary: String?) -> Bool {
+    guard stage == "todo", !original.isEmpty, source != "review", source != "paper",
+      allocation == nil, !isReferenceOnly
+    else { return false }
+    let action = String(summary?.split(whereSeparator: \.isNewline).first ?? "")
+    let request = subject + "\n" + excerpt.prefix(1000)
+    // Replying to a notification does not complete work in an external system.
+    if (action + "\n" + request).range(
+      of:
+        #"(?i)\b(?:no (?:response|reply) (?:is )?required|do not reply|(?:please |must |need to |could you |can you |would you )(?:review and )?(?:sign|upload|pay|submit|approve))\b|无需回复|不必回复|请勿回复|签署|签字|上传|缴费|付款|提交审稿|审批"#,
+      options: .regularExpression) != nil
+    {
+      return false
+    }
+    if replyHint != nil { return true }
+    if action.range(
+      of: #"(?i)^[\s*•-]*(?:回复|回信|答复|回应|reply\b|respond\b)"#, options: .regularExpression) != nil
+    {
+      return true
+    }
+    return request.range(
+      of:
+        #"(?i)\b(?:please (?:reply|respond|confirm|let (?:me|us) know)|(?:could|can|would) you (?:please )?(?:reply|respond|confirm|let (?:me|us) know)|response required|rsvp)\b|(?:请|麻烦|希望)(?:您|你|尽快|及时|直接|邮件|回信|于.{1,20}前){0,3}(?:回复|答复|确认|告知)|请回信"#,
+      options: .regularExpression) != nil
+  }
+}
+
+extension History {
+  mutating func matchSentReplies(_ batch: Batch) {
+    guard !batch.sent.isEmpty else { return }
+    let sent = Dictionary(batch.sent.map { ($0.mailKey, $0) }, uniquingKeysWith: { a, _ in a })
+    var replies = [String: [Letter]]()
+    for letter in batch.sent {
+      if let parent = letter.inReplyTo { replies[parent, default: []].append(letter) }
+    }
+    var replyAddresses = [String: String]()
+    for letter in batch.letters where letter.junk == nil && letter.replyAddress != nil {
+      replyAddresses[letter.mailKey] = letter.replyAddress
+    }
+    var pending = [String: Event]()
+    for event in messages.values.sorted(by: { $0.received < $1.received }) {
+      // A Sent copy is evidence, not a new "waiting" state that can displace a newer request.
+      if let outgoing = sent[event.mailKey] {
+        if let request = pending[event.group], event.received > request.received,
+          decisions[event.group]?.anchor != event.id,
+          outgoing.inReplyTo == request.original
+            || (event.stage == "waiting" && request.expectsReply(summary: ai[request.id])
+              && messages[request.id]?.replyStatus != .answered)
+        {
+          messages[event.id]?.replyStatus = .sent
+        }
+        continue
+      }
+      if event.replyStatus == .sent { continue }
+      pending[event.group] = event.stage == "todo" && event.source == "general" ? event : nil
+      guard event.replyStatus != .answered, let candidates = replies[event.original],
+        event.expectsReply(summary: ai[event.id])
+      else { continue }
+      let address = replyAddresses[event.mailKey] ?? event.sender
+      let recipients = Set(
+        address.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+      guard !recipients.isEmpty,
+        let reply = candidates.first(where: { letter in
+          letter.isSent && letter.junk == nil && (letter.sentAt ?? letter.received) > event.received
+            && !recipients.isDisjoint(with: letter.sentTo ?? [])
+        })
+      else { continue }
+      messages[event.id]?.replyStatus = .answered
+      if var decision = decisions[event.group], decision.anchor == event.id,
+        decision.stage == .todo,
+        let last, (reply.sentAt ?? reply.received) > Int(last.timeIntervalSince1970)
+      {
+        decision.stage = .closed
+        decision.due = ""
+        decisions[event.group] = decision
+      }
+    }
+  }
+}
+
 extension Rule {
   static func fromInstruction(_ input: String) async throws -> Rule {
     let request =

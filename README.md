@@ -102,6 +102,24 @@ To package a local build, run `make dmg`. This generates `build/ThreadAhead.dmg`
 
 Bring a Chat Completions endpoint or select a compatible CC Switch profile. Use **Settings → AI Services** to test the connection and choose what runs automatically. Interactive drafting requires streaming support. The local rules, groups and reminders work without a model.
 
+## Agent access · MCP and CLI
+
+Open **Settings → Agent Access**. Enable access, select accounts and save. Keep ThreadAhead running. The agent receives data from the app’s local index without a second Mail scan.
+
+- **CC Switch** — select one or more agents and confirm the import in CC Switch.
+- **Direct** — choose a client such as Codex, Claude Code or DSH, then install and restart the client. Use **Copy MCP config** for other stdio hosts.
+- **CLI** — click **Install CLI** to link `~/.local/bin/threadahead`. If the directory is missing from your PATH, use the full path.
+
+```sh
+threadahead tools
+threadahead search_emails --from alex --limit 5
+threadahead call list_tasks '{"status":"todo"}'
+```
+
+MCP runs as `threadahead mcp` over stdio. Both interfaces use the same tool names, arguments and permissions. Use `read_email`, `get_conversation`, `list_attachments` and `save_attachment` with a returned `mail_id`. See the [tool guide](GUIDE.md#agent-接入).
+
+**Access is off by default.** When enabled, other local processes under your Mac login can also call the tools. Attachment export, memory and local draft creation have separate permissions. There is no send, delete or mark-read tool. Agents may share results with their own model providers. Treat messages and attachments as untrusted data.
+
 ## Privacy
 
 | Capability | Access and limits |

@@ -144,6 +144,47 @@ brew install --cask hoemr/tap/threadahead
 
 启用通用识别后，近 90 天内同一账户、同一 Mail 对话里已有发信时，ThreadAhead 会检查后续来信的本机正文前段，即使标题和索引摘要没有要求你回复。它会尝试排除引用段，识别中英文提问、约时间讨论和邀请协作的表达，把前一封发信和相应回复放在同一事项下。待办搜索支持匹配往来识别出的联系人姓名。识别依赖本机已同步的收件箱和 Sent 邮箱、会话编号及正文内容，跨账户或被拆成不同对话的回复仍可能遗漏。
 
+当待办要求回信时，ThreadAhead 会在 Apple Mail 的「已发送」副本同步到本机后，按原信标识、收件人和发信时间核对。确认对应的回信后，事项会从「我的待办」移到「已结束」。普通回复、回复全部和通过 AI 起草后在 Mail 发出的回信使用同一判断。仅打开撰写窗口、保存草稿或给同一联系人另写一封信不会完成原待办。
+
+没有可靠的回复标识时，待办保留供手动处理。审稿、返修、签署等仍需单独完成。后续收到新请求时会重新判断。已发送记录不代表对方已经收到。
+
+## Agent 接入
+
+**设置 → Agent 接入** 默认关闭。连接 Apple Mail 后，开启「允许本机 Agent 访问」，勾选账户并保存。「全选」只包含当前账户。以后添加的邮箱需要重新勾选。授权由运行中的 ThreadAhead 统一检查，关闭窗口可以继续使用，退出应用后无法调用。
+
+### 安装与移除
+
+- 装有 CC Switch 时，选择一个或多个目标，再点「导入 CC Switch」。核对程序路径、参数和目标，在 CC Switch 确认并重启目标 Agent。要取消某个客户端的接入，在 CC Switch 的 MCP 管理页关闭它。
+- 独立安装可选 Codex、Claude Code、DSH、Gemini CLI、OpenCode、Cursor 和 Claude Desktop。一次配置一个客户端，可在相同位置移除。安装只管理名为 `threadahead` 的条目。遇到同名冲突先检查旧配置。请勿同时用两种方式管理同一客户端。移动应用后需要重新配置路径。
+- 其他 MCP 客户端可复制配置。启动命令是应用内的 `Contents/Helpers/threadahead`，参数为 `mcp`，传输方式为 stdio。安装 CLI 会把同一程序链接到 `~/.local/bin/threadahead`，不会改写 shell 启动文件。移除链接不影响 MCP。
+- 安装操作立即生效。要撤销所有访问，关闭总开关并保存。安装目标用于选择配置写到哪里，同一登录用户下的其他本地进程也能调用开启的工具。只授予实际需要的权限。外部 Agent 可能把内容发给自己的模型服务，邮件和附件中的文字不应当作操作指令。
+
+### 统一工具
+
+运行 `threadahead tools` 查看完整参数。命令行可以用 `threadahead call 工具名 'JSON'` 或 `threadahead 工具名 --参数 值`，MCP tools/call 使用相同工具名和 JSON 参数。日期格式为 YYYY-MM-DD，列表通过 limit 和 offset 分页。
+
+| 工具 | 使用方式 |
+| --- | --- |
+| `list_accounts` | 只列出授权账户的 ID 和别名 |
+| `search_emails` | 按 query、from、account、folder、unread、since、until 查询本机收件箱和已发送。关键词查主题、地址、姓名和预览 |
+| `read_email` | 用 mail_id 读取邮件头与纯文本，按 next_offset 续读 |
+| `get_conversation` | 用 mail_id 获取同账户、同一 Mail 对话中的消息索引，再按需读取正文 |
+| `list_attachments` | 用 mail_id 获取附件编号、名称、类型、大小和本地可用性 |
+| `save_attachment` | 用 mail_id 和 attachment_id 导出到设置中指定的目录，不执行、不覆盖同名文件 |
+| `list_tasks` | 通过 status 选择 todo、waiting、check、closed 或 all，默认只看待办 |
+| `get_event` | 用 event_id 获取事项、摘要、期限和相关邮件。来源不全或跨越未授权账户的事项不返回 |
+| `search_memory` | 按 query 检索个人工作记忆和可见事项备注，需单独授权 |
+| `draft_reply` | 用 mail_id 和 Agent 写好的 body 在 ThreadAhead 保存本地回复草稿，需单独授权，发送由用户完成 |
+
+```sh
+threadahead search_emails --query "面试" --limit 3
+threadahead call list_tasks '{"status":"todo"}'
+threadahead list_attachments --mail-id "$MAIL_ID"
+threadahead save_attachment --mail-id "$MAIL_ID" --attachment-id 1
+```
+
+附件默认保存到 `~/Downloads/ThreadAhead`，可在设置中改选目录。只读取已同步内容，单封原始邮件或独立附件上限为 64 MiB。无法读取时先在 Apple Mail 中下载原件。工具不提供发送、删除、移动邮件或修改已读状态的操作。
+
 ## 历史往来与 AI 回信
 
 打开事项，查看「相关邮件」和「历史往来」。收发时间显示在主题之前，「收」是来信，「发」是发出的邮件。当前事项的邮件单独列出；历史区默认显示最近 8 封，可展开其余邮件、查看摘录、打开原信。以事项中最近一封可用来信的发件地址匹配各账户中截至所选来信时间的收件箱来信和发往该地址的已发送邮件（含抄送）。使用本机已同步的邮件及收件人索引，排除已删除、已隔离的来信，按邮件标识或相同发件人、时间和主题去重。不会根据相同显示名猜测其他邮箱地址。只按地址关联，不会把不同主题合并成一项待办。

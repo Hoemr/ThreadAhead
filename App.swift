@@ -14,6 +14,8 @@ struct Event: Codable, Identifiable, Hashable {
   var key, stage, due, evidence, excerpt: String
   var flagged: Bool
   var replyHint: String? = nil
+  enum ReplyStatus: String, Codable { case answered, sent }
+  var replyStatus: ReplyStatus? = nil
   var reviewInfo: ReviewInfo? = nil
   var date: Date { Date(timeIntervalSince1970: TimeInterval(received)) }
   var group: String { key.isEmpty ? id : key }
@@ -131,13 +133,15 @@ struct Item: Identifiable {
     self.events = events
     self.decision = decision
     // A countdown is activity, not a new task or a reason to undo the user's decision.
-    let latest = events.first { $0.allocation?.reminder != true } ?? events[0]
+    let latest =
+      events.first { $0.replyStatus != .sent && $0.allocation?.reminder != true } ?? events[0]
     event = latest
     let chosen = decision.flatMap { $0.anchor == latest.id ? $0 : nil }
     paper = ReviewPaper(events: events, decision: decision)
     referenceOnly = latest.isReferenceOnly
     let detected = latest.stage == "review" ? paper?.reportDue ?? latest.due : latest.due
-    due = chosen?.due ?? (referenceOnly ? "" : detected)
+    let answered = latest.replyStatus == .answered && latest.stage == "todo"
+    due = chosen?.due ?? (referenceOnly || answered ? "" : detected)
     deadline = due.isEmpty ? nil : dayFormat.date(from: due)
     days = deadline.map {
       Calendar.current.dateComponents(
@@ -147,6 +151,8 @@ struct Item: Identifiable {
     let age = -latest.date.timeIntervalSinceNow / 86400
     if let chosen {
       stage = chosen.stage
+    } else if answered {
+      stage = .closed
     } else if latest.stage == "todo" && (referenceOnly || (age > 14 && (days ?? -1) < 0)) {
       stage = .check
     } else if latest.stage == "invite" && age > 7 && (days ?? -1) < 0 {
@@ -240,8 +246,10 @@ struct History: Codable {
         decisions[e.group] = d
         decisions[old.group] = nil
       }
+      e.replyStatus = messages[e.id]?.replyStatus
       messages[e.id] = e
     }
+    matchSentReplies(batch)
     // Preserve past events and manual decisions while isolating their source messages.
     let classifications = Dictionary(
       batch.letters.lazy.map { ($0.mailKey, $0.junk != nil) }, uniquingKeysWith: { $0 || $1 })
@@ -373,6 +381,7 @@ final class MailWatch {
   @Published var replySource: Correspondence?
   let shortcut = ReplyShortcut()
   let updates = SoftwareUpdates()
+  let agent = AgentService()
   @Published var editing: Item?
   @Published var revision = 0
   @Published var loading = false
@@ -405,6 +414,9 @@ final class MailWatch {
       self.error = L("无法读取本地记录，已停止写入。%@", error.localizedDescription)
       blocked = true
       return
+    }
+    do { try agent.connect(self, access: agent.access) } catch {
+      self.error = error.localizedDescription
     }
     Task {
       let status = await UNUserNotificationCenter.current().notificationSettings()
@@ -720,7 +732,11 @@ struct RelatedMailRow: View {
             event.subject)
       }
       HStack(alignment: .firstTextBaseline, spacing: 14) {
-        if let step = Stage(rawValue: event.stage) {
+        if event.replyStatus == .sent {
+          Text(L("已发送")).font(.caption).foregroundStyle(.secondary)
+        } else if event.replyStatus == .answered {
+          Text(L("已处理")).font(.caption).foregroundStyle(.secondary)
+        } else if let step = Stage(rawValue: event.stage) {
           Text(event.reviewInfo?.outcome?.label ?? step.label).font(.caption.weight(.medium))
             .foregroundStyle(step.color).fixedSize().help(L("这封邮件对应的进展"))
         }
@@ -761,6 +777,7 @@ struct Details: View {
   var bulk = false
   @State private var edit = false
   @State private var ask = false
+  @State private var conversation: Correspondence?
   var body: some View {
     let summary = model.history.action(for: item)
     ScrollView {
@@ -843,14 +860,22 @@ struct Details: View {
           }
           ViewThatFits(in: .horizontal) {
             controls(summary)
+            controls(summary, compact: true)
             controls(summary).labelStyle(.iconOnly)
           }
         }.fixedSize(horizontal: false, vertical: true)
         if item.current { Button(L("撤销手动标记")) { model.change(item, nil) }.buttonStyle(.link) }
         if !model.aiError.isEmpty { Text(model.aiError).foregroundStyle(.red) }
         Divider()
-        CorrespondenceView(model: model, item: item)
+        CorrespondenceView(model: model, item: item, conversation: conversation)
       }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+    }.task(id: model.revision) {
+      let inbox = model.letters
+      let sent = model.sent
+      let c = await Task.detached(priority: .userInitiated) {
+        Correspondence(item: item, inbox: inbox, sent: sent)
+      }.value
+      if !Task.isCancelled { conversation = c }
     }.sheet(isPresented: $edit) { Editor(item, model: model) }
       .sheet(isPresented: $ask) {
         VStack(alignment: .leading, spacing: 14) {
@@ -871,12 +896,28 @@ struct Details: View {
         }.padding(22).frame(width: 570, height: 480)
       }
   }
-  private func controls(_ summary: ActionSummary) -> some View {
+  private func controls(_ summary: ActionSummary, compact: Bool = false) -> some View {
     HStack(spacing: 9) {
       if [.todo, .waiting, .revise].contains(item.stage) && !bulk {
         Button(L("已处理"), systemImage: "checkmark.circle") { model.finish([item]) }.buttonStyle(
           .borderedProminent)
       }
+      if let conversation {
+        Button(L("AI 回复"), systemImage: "arrowshape.turn.up.left") {
+          var source = conversation
+          source.summary = model.history.ai[item.event.id]
+          model.replySource = source
+        }.help(L("选择往来邮件，预览后起草回复"))
+      }
+      if compact {
+        secondaryControls(summary).labelStyle(.iconOnly)
+      } else {
+        secondaryControls(summary)
+      }
+    }.fixedSize()
+  }
+  private func secondaryControls(_ summary: ActionSummary) -> some View {
+    HStack(spacing: 9) {
       Button(L("打开原信"), systemImage: "envelope") { item.event.openMail() }.disabled(
         item.event.original.isEmpty)
       Button(L("编辑"), systemImage: "pencil") { edit = true }.help(L("修改状态、日期或备注"))

@@ -102,6 +102,22 @@ open build/ThreadAhead.app
 
 手动配置兼容 Chat Completions 的接口，或使用 CC Switch。进入「设置 → AI 服务」测试连接并选择自动分析范围。交互式写作需要流式输出支持。没有模型也可以使用本地规则、事件组和提醒。
 
+## Agent 接入 · MCP 与 CLI
+
+在 **设置 → Agent 接入** 开启访问，勾选账户并保存。保持 ThreadAhead 运行即可，无需给 Agent 单独授予完全磁盘访问权限。
+
+- **CC Switch** 支持同时选择多个 Agent，点击「导入 CC Switch」后在确认页完成安装。
+- **独立安装** 可直接配置 Codex、Claude Code、DSH 等客户端。其他支持 stdio 的客户端可用「复制 MCP 配置」。配置完成后重启客户端。
+- **安装 CLI** 会创建 `~/.local/bin/threadahead`。如果终端找不到命令，请使用完整路径。
+
+```sh
+threadahead tools
+threadahead search_emails --from alex --limit 5
+threadahead call list_tasks '{"status":"todo"}'
+```
+
+MCP 和 CLI 共用[同一套工具与权限](GUIDE.md#agent-接入)。访问默认关闭。开启后，同一 macOS 登录用户下的本地进程也可以调用。附件导出、工作记忆、保存本地草稿分别授权。Agent 可能将结果交给它使用的模型服务。
+
 ## 隐私与权限
 
 | 功能 | 数据与限制 |

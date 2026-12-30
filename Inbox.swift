@@ -30,6 +30,8 @@ struct Letter: Identifiable, Decodable, Sendable {
     return displayDate.uiDate(.dateTime.year(.twoDigits).month(.twoDigits).day(.twoDigits))
   }
   var messageToken: Int64? = nil
+  var inReplyTo: String? = nil
+  var replyAddress: String? = nil
   var junk: String? = nil
   var learning: String? = nil
   var mailKey: String { "\(received):\(sender.lowercased()):\(subject)" }

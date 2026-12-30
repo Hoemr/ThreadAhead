@@ -91,7 +91,7 @@ struct Correspondence: Identifiable, Sendable {
 struct CorrespondenceView: View {
   @ObservedObject var model: Model
   let item: Item
-  @State private var conversation: Correspondence?
+  let conversation: Correspondence?
   @State private var expanded = true
   @State private var showAll = false
 
@@ -107,16 +107,7 @@ struct CorrespondenceView: View {
     ).filter { !$0.value.isEmpty }
     VStack(alignment: .leading, spacing: 12) {
       if let c = conversation {
-        HStack(spacing: 10) {
-          Text(verbatim: c.target.display).font(.headline).lineLimit(1).truncationMode(.middle)
-          Spacer(minLength: 4)
-          Button(L("AI 回复"), systemImage: "sparkles") {
-            var source = c
-            source.summary = model.history.ai[item.event.id]
-            model.replySource = source
-          }
-          .help(L("选择往来邮件，预览后起草回复"))
-        }
+        Text(verbatim: c.target.display).font(.headline).lineLimit(1).truncationMode(.middle)
       }
       RelatedMessages(item: item, directions: directions)
       if let c = conversation, !c.history.isEmpty {
@@ -138,13 +129,6 @@ struct CorrespondenceView: View {
             .secondary)
         }
       }
-    }.task(id: model.revision) {
-      let inbox = model.letters
-      let sent = model.sent
-      let c = await Task.detached(priority: .userInitiated) {
-        Correspondence(item: item, inbox: inbox, sent: sent)
-      }.value
-      if !Task.isCancelled { conversation = c }
     }
   }
 }

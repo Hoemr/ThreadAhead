@@ -10,6 +10,8 @@ pub(super) struct Letter {
     delivery: Option<SentHeader>,
     #[serde(rename = "messageToken")]
     message_token: i64,
+    #[serde(rename = "replyAddress", skip_serializing_if = "Option::is_none")]
+    reply_address: Option<String>,
     account: String,
     sender: String,
     name: String,
@@ -29,9 +31,13 @@ struct SentHeader {
     sent_at: i64,
     sent_names: Vec<String>,
     local_copy: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    in_reply_to: Option<String>,
 }
 #[derive(Serialize)]
 struct Content {
+    #[serde(skip)]
+    parent: Option<String>,
     original: String,
     reply: String,
     recipients: String,
@@ -43,7 +49,7 @@ struct Content {
     limited: bool,
 }
 
-fn address_list(header: Option<&mail_parser::Address<'_>>) -> String {
+pub(super) fn address_list(header: Option<&mail_parser::Address<'_>>) -> String {
     header
         .into_iter()
         .flat_map(|list| list.iter())
@@ -52,20 +58,42 @@ fn address_list(header: Option<&mail_parser::Address<'_>>) -> String {
         .join(", ")
 }
 
-fn content(path: &Path) -> Option<Content> {
+pub(super) fn read_emlx(path: &Path, limit: u64) -> Option<(Vec<u8>, u64)> {
     let mut file = BufReader::new(fs::File::open(path).ok()?);
     let mut size = String::new();
     file.read_line(&mut size).ok()?;
     let total = size.trim().parse::<u64>().ok()?;
     let mut bytes = Vec::new();
-    file.take(total.min(8_000_000))
-        .read_to_end(&mut bytes)
-        .ok()?;
+    file.take(total.min(limit)).read_to_end(&mut bytes).ok()?;
+    Some((bytes, total))
+}
+
+fn content(path: &Path) -> Option<Content> {
+    let (bytes, total) = read_emlx(path, 8_000_000)?;
     let m = MessageParser::default().parse(&bytes)?;
     let body = m.body_text(0).unwrap_or_default();
     let reply = address_list(m.reply_to().or_else(|| m.from()));
     let to = address_list(m.to());
+    let subject = m.subject().unwrap_or_default();
+    let parent = if re!(r"(?i)^\s*(?:fwd?|转发|轉寄|自动回复|auto(?:matic)?[- ]reply)\s*[:：]")
+        .is_match(subject)
+        || m.header_raw("Auto-Submitted")
+            .is_some_and(|s| !s.trim().eq_ignore_ascii_case("no"))
+    {
+        None
+    } else {
+        match m.in_reply_to().as_text_list() {
+            Some([id]) => Some(id.as_ref()),
+            None if re!(r"(?i)^\s*(?:re|回复|回覆)\s*[:：]").is_match(subject) => {
+                m.references().as_text()
+            }
+            _ => None,
+        }
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+    };
     Some(Content {
+        parent,
         original: m.message_id().unwrap_or_default().to_string(),
         reply,
         recipients: to,
@@ -82,7 +110,10 @@ fn content(path: &Path) -> Option<Content> {
             || path.to_string_lossy().ends_with(".partial.emlx"),
     })
 }
-fn load(root: &Path, relative: &str) -> Result<Content, &'static str> {
+pub(super) fn mail_path(root: &Path, relative: &str) -> Result<PathBuf, &'static str> {
+    if Path::new(relative).is_absolute() {
+        return Err("无效的本地邮件路径");
+    }
     let path = root
         .join(relative)
         .canonicalize()
@@ -90,6 +121,10 @@ fn load(root: &Path, relative: &str) -> Result<Content, &'static str> {
     if !path.starts_with(root) || path.extension().and_then(|s| s.to_str()) != Some("emlx") {
         return Err("无效的本地邮件路径");
     }
+    Ok(path)
+}
+fn load(root: &Path, relative: &str) -> Result<Content, &'static str> {
+    let path = mail_path(root, relative)?;
     let mut mail = content(&path).ok_or("无法解析原信，请在 Mail 中打开。")?;
     let own = tracking::own_text(&mail.text)
         .chars()
@@ -253,6 +288,7 @@ pub(super) fn collect(
             sent_to: None,
             delivery: None,
             message_token: r.get(13)?,
+            reply_address: None,
             junk: None,
             learning: None,
             row,
@@ -276,7 +312,12 @@ pub(super) fn collect(
         };
         // A Sent label can coexist with Inbox (for example, mail sent to oneself).
         // Keep the sent copy separate from the incoming classification.
-        if r.get::<_, bool>(12)? && !mailbox_junk {
+        let in_sent = r.get::<_, bool>(12)? && !mailbox_junk;
+        let mut sent_mail = None;
+        if in_sent {
+            if received >= cutoff && !incoming {
+                sent_mail = paths.get(&row).and_then(|p| content(p));
+            }
             let mut copy = letter.clone();
             let mut to = Vec::new();
             let mut names = Vec::new();
@@ -293,6 +334,7 @@ pub(super) fn collect(
                     .unwrap_or(received),
                 sent_names: names,
                 local_copy: url.starts_with("local://"),
+                in_reply_to: sent_mail.as_ref().and_then(|m| m.parent.clone()),
             });
             copy.unread = false;
             out.sent.push(copy);
@@ -359,7 +401,16 @@ pub(super) fn collect(
                         && (rule.scope == "body" || rule.classify(s, "", true).is_some())
                 });
             if follow || probe || custom || (incoming && (review || paper)) {
-                let mail = paths.get(&row).and_then(|p| content(p));
+                let mail = if incoming {
+                    let parsed = paths.get(&row).and_then(|p| content(p));
+                    letter.reply_address = parsed
+                        .as_ref()
+                        .map(|m| m.reply.to_lowercase())
+                        .filter(|a| !a.is_empty() && *a != letter.sender);
+                    parsed
+                } else {
+                    sent_mail
+                };
                 let original = mail
                     .as_ref()
                     .map(|m| m.original.clone())
@@ -678,6 +729,38 @@ mod tests {
             threads: vec!["thread:A:101".into()],
             rules: vec![],
         };
+        let sent_file = dir.join("2.emlx");
+        for (subject, headers, parent) in [
+            (
+                "Re: request",
+                "In-Reply-To: <one@example.org>\r\nReferences: <old@example.org>",
+                Some("one@example.org"),
+            ),
+            (
+                "Re: request",
+                "References: <old@example.org> <one@example.org>",
+                Some("one@example.org"),
+            ),
+            ("Fwd: request", "In-Reply-To: <one@example.org>", None),
+            (
+                "Re: request",
+                "Auto-Submitted: auto-replied\r\nIn-Reply-To: <one@example.org>",
+                None,
+            ),
+            (
+                "Re: request",
+                "In-Reply-To: <one@example.org> <two@example.org>",
+                None,
+            ),
+            ("Re: request", "X-Test: no-parent", None),
+        ] {
+            let msg = format!("Subject: {subject}\r\n{headers}\r\n\r\nThanks\r\n");
+            fs::write(&sent_file, format!("{}\n{msg}", msg.len())).unwrap();
+            let batch = collect(&dir, &db, &plan).unwrap();
+            let sent = serde_json::to_value(&batch.sent[0]).unwrap();
+            assert_eq!(sent["inReplyTo"].as_str(), parent, "{headers}");
+        }
+        fs::remove_file(sent_file).unwrap();
         let result = collect(&dir, &db, &plan).unwrap();
         assert_eq!(result.letters.len(), 2);
         assert_eq!(result.sent.len(), 1);

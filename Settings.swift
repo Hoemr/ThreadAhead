@@ -12,6 +12,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   case writing = "写作偏好"
   case memory = "工作记忆"
   case accounts = "邮箱账户"
+  case agents = "Agent 接入"
   case about = "关于"
   var id: Self { self }
   var icon: String {
@@ -25,6 +26,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .writing: "pencil.line"
     case .memory: "brain"
     case .accounts: "at"
+    case .agents: "terminal"
     case .about: "info.circle"
     }
   }
@@ -35,6 +37,7 @@ struct SettingsPanel: View {
   @Environment(\.dismiss) private var dismiss
   @State private var page: SettingsPage
   @State private var automaticUpdates: Bool
+  @State private var agentAccess: AgentAccess
   @State private var languageChoice = Interface.shared.choice
   @State private var reminders: ReminderPreferences
   @State private var plan: TrackingConfig
@@ -74,6 +77,7 @@ struct SettingsPanel: View {
     self.model = model
     _page = State(initialValue: initial)
     _automaticUpdates = State(initialValue: model.updates.enabled)
+    _agentAccess = State(initialValue: model.agent.access)
     _plan = State(initialValue: model.history.config)
     _reminders = State(initialValue: model.reminderPreferences)
     _groups = State(initialValue: model.history.eventGroups)
@@ -91,7 +95,8 @@ struct SettingsPanel: View {
           } label: {
             HStack(spacing: 10) {
               Image(systemName: entry.icon).frame(width: 18)
-              Text(L(entry.rawValue)).fontWeight(page == entry ? .semibold : .regular)
+              Text(L(entry.rawValue)).fontWeight(page == entry ? .semibold : .regular).lineLimit(1)
+                .fixedSize()
               Spacer()
             }.foregroundStyle(page == entry ? Color.accentColor : Color.primary)
               .padding(.horizontal, 10).frame(height: 34)
@@ -132,6 +137,7 @@ struct SettingsPanel: View {
           case .writing: writing
           case .accounts: accounts
           case .memory: notes
+          case .agents: AgentSettings(model: model, access: $agentAccess)
           case .about: about
           }
         }.formStyle(.grouped).toggleStyle(.switch).controlSize(.regular).id(page)
@@ -642,6 +648,8 @@ struct SettingsPanel: View {
       defer { busy = false }
       do {
         let defaults = UserDefaults.standard
+        let agentChanged = agentAccess != model.agent.access
+        if agentChanged { try agentAccess.validate() }
         let changed =
           base != (defaults.string(forKey: "base") ?? "")
           || name != (defaults.string(forKey: "model") ?? "")
@@ -689,6 +697,11 @@ struct SettingsPanel: View {
         if reminders != model.reminderPreferences || languageChanged {
           model.reminderPreferences = reminders
           model.applyReminders()
+        }
+        if agentChanged {
+          let data = try JSONEncoder().encode(agentAccess)
+          try model.agent.connect(model, access: agentAccess)
+          defaults.set(data, forKey: AgentAccess.key)
         }
         model.updates.setEnabled(automaticUpdates)
         model.refreshBrief()

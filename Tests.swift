@@ -1,6 +1,7 @@
 import Foundation
 
-func runTests() {
+@MainActor func runTests() {
+  try! testAgentTools()
   func letter(_ row: Int, _ sender: String, _ account: String) -> Letter {
     Letter(
       row: row, account: account, sender: sender, name: "A", subject: "Sample \(row)",
@@ -380,6 +381,7 @@ func runTests() {
       && !dated.context.contains("private-"))
   precondition(BriefInput.clean("**进度**[1]–[5]\n- 完成登记。") == "进度 完成登记。")
   testCorrespondence()
+  testSentReplies()
   testReviewGroups()
   testMailUpdates()
   testSmartGroups()
@@ -438,6 +440,71 @@ func testLanguages() {
   precondition(L("%@ 封", 2) == "2 封" && L("主题：%@", userInput) == "主题：" + userInput)
   precondition(style.instructions(Draft()).contains("使用中文"))
   print("Language switching and", table.count, "English entries verified")
+}
+
+@MainActor func testAgentTools() throws {
+  let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  let fm = FileManager.default
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? fm.removeItem(at: root) }
+  let installer = AgentInstaller(home: root, executable: AgentInstaller.current.executable)
+  precondition(AgentProtocol.tools.count == Set(AgentProtocol.tools.map(\.name)).count)
+  try installer.toggleCLI()
+  precondition(installer.cliInstalled)
+  try installer.toggleCLI()
+  precondition(!installer.cliInstalled)
+  for client in AgentClient.allCases where client.direct {
+    let file = installer.paths(client)[0]
+    try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let prior: String
+    switch client {
+    case .codex: prior = "# keep\n[mcp_servers.other]\ncommand = \"other\"\n"
+    case .dsh: prior = "# keep\n- id: other\n  config: {}\n"
+    default: prior = #"{"keep":true,"mcpServers":{"other":{"command":"other"}}}"#
+    }
+    try Data(prior.utf8).write(to: file)
+    try installer.install(client, remove: false)
+    let added = try Data(contentsOf: file)
+    try installer.install(client, remove: false)
+    precondition((try? Data(contentsOf: file)) == added)
+    precondition(String(decoding: added, as: UTF8.self).contains("threadahead"))
+    try installer.install(client, remove: true)
+    let restored = try String(contentsOf: file, encoding: .utf8)
+    precondition(restored.contains("other") && !restored.contains("threadahead"))
+  }
+  let conflict = Data(#"{"mcpServers":{"threadahead":{"command":"other"}}}"#.utf8)
+  precondition((try? installer.changed(conflict, client: .claude, remove: false)) == nil)
+  let url = try installer.switchURL([.codex, .claude, .dsh])
+  let params = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
+  precondition(params.first { $0.name == "apps" }!.value == "claude,codex,dsh")
+  let data = Data(base64Encoded: params.first { $0.name == "config" }!.value!)!
+  let expected = try AgentProtocol.data(installer.config)
+  precondition(data == expected)
+  let model = Model()
+  let inbox = [1, 2].map { i in
+    Letter(
+      row: i, account: "box\(i)", sender: "test@example.org", name: "Test",
+      subject: "Update", received: 100 + i, unread: true, flagged: false, summary: "hello",
+      thread: "test", path: "")
+  }
+  model.setLetters(inbox)
+  let access = AgentAccess(enabled: true, accounts: ["box1"])
+  let snapshot = AgentSnapshot(model, access: access)
+  func call(_ name: String, _ args: AgentJSON) throws -> AgentJSON {
+    try snapshot.perform(name, args) { _ in preconditionFailure("Unexpected write") }
+  }
+  let hits = try call("search_emails", ["query": "hello"])
+  precondition(hits["total"] as? Int == 1)
+  let id = inbox[0].agentID
+  let thread = try call("get_conversation", ["mail_id": id])
+  precondition(thread["total"] as? Int == 1)
+  precondition((try? call("get_conversation", ["mail_id": inbox[1].agentID])) == nil)
+  precondition((try? call("search_memory", ["query": "note"])) == nil)
+  precondition((try? call("search_emails", ["limit": true])) == nil)
+  precondition(
+    (try? call("save_attachment", ["mail_id": id, "attachment_id": 1, "path": "/tmp"])) == nil)
+  precondition((try? call("send_email", [:])) == nil)
+  print("Agent tools, account isolation and direct installers passed")
 }
 
 func testSoftwareUpdates() {
@@ -934,6 +1001,109 @@ func testWriting() {
   precondition(!MailReply.source.contains("send "))
 }
 
+func testSentReplies() {
+  let now = Int(Date().timeIntervalSince1970)
+  let inbox = Letter(
+    row: 1, account: "A", sender: "alex@example.org", name: "Alex",
+    subject: "Schedule", received: now - 180, unread: false, flagged: false,
+    summary: "", thread: "thread:A:42", path: "")
+  let request = Event(
+    id: "request", original: "request", sender: inbox.sender, subject: inbox.subject,
+    received: inbox.received, key: inbox.thread, stage: "todo", due: "", evidence: "",
+    excerpt: "Please reply with your availability.", flagged: false)
+  var reply = Letter(
+    row: 2, account: "A", sender: "me@example.org", name: "Me",
+    subject: "Re: Schedule", received: now, unread: false, flagged: false,
+    summary: "", thread: inbox.thread, path: "", sentTo: [inbox.sender], sentAt: now,
+    inReplyTo: request.original)
+  let sentEvent = Event(
+    id: "sent", original: "sent", sender: reply.sender, subject: reply.subject,
+    received: now, key: request.key, stage: "waiting", due: "", evidence: "",
+    excerpt: "Friday works.", flagged: false)
+  func scan(_ sent: [Letter], events: [Event], incoming: Letter = inbox) -> Batch {
+    Batch(checked: 1, missing: 0, events: events, letters: [incoming], sent: sent)
+  }
+  var h = History()
+  h.update(scan([], events: [request]))
+  precondition(h.items[0].stage == .todo)
+  let pending = h
+  let synced = scan([reply], events: [request, sentEvent])
+  h.update(synced)
+  precondition(
+    h.items.count == 1 && h.items[0].stage == .closed && h.items[0].event.id == request.id)
+  precondition(!Page.tasks.matches(h.items[0]) && h.items[0].events.count == 2)
+  h = try! JSONDecoder().decode(History.self, from: JSONEncoder().encode(h))
+  h.update(scan([], events: [request]))
+  precondition(h.items[0].stage == .closed)
+  h.decisions[request.key] = Decision(anchor: request.id, stage: .todo, due: "", note: "Reopen")
+  h.update(synced)
+  precondition(h.items[0].stage == .todo)
+  var next = request
+  next.id = "later"
+  next.original = next.id
+  next.received += 100
+  h = pending
+  h.update(scan([reply], events: [request, next, sentEvent]))
+  precondition(h.items[0].event.id == next.id && h.items[0].stage == .todo)
+  next.received = now + 60
+  h.update(scan([reply], events: [next]))
+  precondition(h.items[0].stage == .todo)
+  var manual = pending
+  manual.last = Date(timeIntervalSince1970: TimeInterval(now - 5))
+  manual.decisions[request.key] = Decision(anchor: request.id, stage: .todo, due: "", note: "Keep")
+  manual.update(synced)
+  precondition(manual.items[0].stage == .closed && manual.items[0].decision?.note == "Keep")
+  var separate = request
+  separate.excerpt = "Please sign the contract and reply."
+  precondition(!separate.expectsReply(summary: "Reply after signing"))
+  h = History()
+  h.update(scan([reply], events: [separate, sentEvent]))
+  precondition(h.items[0].stage == .todo)
+  separate.excerpt = "No response required."
+  precondition(!separate.expectsReply(summary: nil))
+  separate.excerpt = "周五方便吗？"
+  precondition(separate.expectsReply(summary: "回复 Alex 确认时间"))
+  separate.key = "EX-D-26-123"
+  precondition(!separate.expectsReply(summary: "回复编辑"))
+  var alias = inbox
+  alias.replyAddress = "team@example.org"
+  var all = reply
+  all.sentTo = ["other@example.org", "team@example.org"]
+  var custom = request
+  custom.key = "rule:office:42"
+  custom.id = "rule:office:request"
+  h = History()
+  h.update(scan([all], events: [custom], incoming: alias))
+  precondition(h.items[0].stage == .closed)
+  for n in 0..<4 {
+    var wrong = reply
+    switch n {
+    case 0: wrong.inReplyTo = nil
+    case 1: wrong.inReplyTo = "other"
+    case 2: wrong.sentTo = ["other@example.org"]
+    default: wrong.sentAt = now - 300
+    }
+    h = pending
+    h.update(scan([wrong], events: [request, sentEvent]))
+    precondition(h.items[0].stage == .todo)
+  }
+  var secondCopy = sentEvent
+  secondCopy.received += 2
+  secondCopy.id = "sent-local"
+  let copy = Letter(
+    row: 3, account: "local", sender: reply.sender, name: "Me", subject: reply.subject,
+    received: secondCopy.received, unread: false, flagged: false, summary: "", thread: "local",
+    path: "",
+    sentTo: reply.sentTo, sentAt: now, localCopy: true, inReplyTo: request.original)
+  h = pending
+  h.update(scan([reply, copy], events: [request, sentEvent, secondCopy]))
+  precondition(h.items.count == 1 && h.items[0].stage == .closed)
+  reply.localCopy = true
+  h = pending
+  h.update(scan([reply], events: []))
+  precondition(h.items[0].stage == .closed)
+}
+
 func testCorrespondence() {
   let peer = "person@example.org"
   func letter(
@@ -991,6 +1161,10 @@ func audit() throws {
   let start = Date()
   let b = try Batch.read(h.tracked, plan: h.config)
   h.update(b)
+  print(
+    "matched sent replies", h.messages.values.filter { $0.replyStatus == .answered }.count,
+    "closed reply tasks",
+    h.displayItems.filter { $0.event.replyStatus == .answered && $0.stage == .closed }.count)
   let reviews = GroupEntry.list(h.displayItems.filter { $0.paper != nil })
   print(
     "review papers", reviews.count, "rounds", reviews.flatMap(\.rounds).count, "open",
